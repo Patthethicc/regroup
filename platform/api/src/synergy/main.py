@@ -1,9 +1,12 @@
 """The API. Everything lives under /api, next to the web app on the same address."""
 
+import threading
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from synergy import limits
+from synergy import assistant, limits
 from synergy.config import get_settings
 from synergy.routes import (
     auth,
@@ -27,10 +30,20 @@ from synergy.routes import (
 )
 
 
+@asynccontextmanager
+async def running(app: FastAPI):
+    stop = threading.Event()
+    if get_settings().assistant_model:
+        threading.Thread(target=assistant.keep_loaded, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()  # stops here if a setting is missing or unsafe
     app = FastAPI(
         title="League team analysis",
+        lifespan=running,
         docs_url=None if settings.is_production else "/api/docs",
         redoc_url=None,
         openapi_url=None if settings.is_production else "/api/openapi.json",

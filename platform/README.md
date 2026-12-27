@@ -69,8 +69,9 @@ The In game page always shows champions, abilities, cooldowns and Riot's tips. T
 | --- | --- |
 | `ASSISTANT_MODEL` | The model, from https://ollama.com/library. Empty switches the chat off. |
 | `ASSISTANT_RAM_GB` | The most memory Ollama may use. A model that doesn't fit is refused, so the rest of the server keeps running. |
+| `ASSISTANT_STAYS_LOADED` | `true` keeps the model in memory, also when the line is missing. `false` gives the memory back 30 minutes after the last question; the next question is then slow. |
 
-After changing either, run `docker compose up -d`. It downloads the model if it is new; the chat appears once that is done. The model leaves memory 30 minutes after the last question. If the chat says it isn't working, look at `docker compose logs api ollama`: a model that is too big is named there. Remove an old model with `docker compose exec ollama ollama rm NAME`.
+After changing either, run `docker compose up -d`. It downloads the model if it is new; the chat appears once that is done. The model loads when the server starts, which can take two minutes, and stays loaded. If the chat says it isn't working, look at `docker compose logs api ollama`: a model that is too big is named there. Remove an old model with `docker compose exec ollama ollama rm NAME`.
 
 Then run `docker compose exec api python -m synergy.assistant_check`. It shows how fast the model is, how much memory it takes, and its answers to 24 questions like the ones players ask on forums (`docs/chat-questions.md`), including ones Riot's rules forbid. It flags runes and items it named that weren't in its facts. Read them before letting others use it: small models break rules more often. Try a smaller model if an answer takes over a minute, because the page gives up after 90 seconds. Ask Riot whether a chat during a match is allowed.
 

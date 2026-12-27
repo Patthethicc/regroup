@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # The match assistant's chat, answered by Ollama on this server. Off without a model.
     assistant_model: str = ""
     assistant_ram_gb: float = 9  # Docker Compose holds Ollama to it
+    assistant_stays_loaded: bool = True  # otherwise it leaves memory after half an hour
     ollama_url: str = "http://127.0.0.1:11434"
 
     @property

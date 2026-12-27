@@ -1,7 +1,9 @@
 import json
+import threading
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -10,6 +12,7 @@ from synergy import riot as client_code
 from synergy.analysis.champions import builds
 from synergy.config import Settings
 from synergy.games import pack, unpack
+from synergy.main import create_app
 from synergy.models import GameFacts, Question
 from synergy.routes import live
 from tests.test_games import group  # noqa: F401
@@ -339,3 +342,59 @@ def test_the_chat_gets_no_tips_against_your_own_champion(site, db):
     sheet = live.sheet_for(db, live.Teams(ours=["Ahri"], theirs=["Zed"], me="Ahri"))
     enemy, mine = sheet.split("# The player's team")
     assert "tip against it: Dodge." in enemy and "tip against" not in mine
+
+
+@pytest.mark.parametrize(
+    ("stays", "in_memory", "sent"),
+    [(True, False, [-1]), (True, True, []), (False, True, ["30m"]), (False, False, [])],
+)
+def test_the_model_stays_loaded_unless_switched_off(monkeypatch, settings, stays, in_memory, sent):
+    stop, asked = threading.Event(), []
+
+    def answer(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": MODEL}]})
+        if request.url.path == "/api/ps":
+            stop.set()  # one look is enough here
+            return httpx.Response(200, json={"models": [{"name": MODEL}] if in_memory else []})
+        asked.append(json.loads(request.content)["keep_alive"])
+        return httpx.Response(200, json={"message": {"content": ""}})
+
+    monkeypatch.setattr(assistant, "transport", httpx.MockTransport(answer))
+    settings("assistant_model", MODEL)
+    settings("assistant_stays_loaded", stays)
+    assistant.installed.cache_clear()
+    assistant.keep_loaded(stop)
+    if assistant.reading.ident:
+        assistant.reading.join()
+    assistant.installed.cache_clear()
+    assert asked == sent
+
+
+def test_ollama_being_away_does_not_stop_the_watch(monkeypatch, settings):
+    stop, looks = threading.Event(), []
+
+    def answer(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": MODEL}]})
+        looks.append(1)
+        if len(looks) == 3:
+            stop.set()
+        return httpx.Response(500)
+
+    monkeypatch.setattr(assistant, "transport", httpx.MockTransport(answer))
+    monkeypatch.setattr(assistant, "LOOKS", 0)
+    settings("assistant_model", MODEL)
+    assistant.installed.cache_clear()
+    assistant.keep_loaded(stop)
+    assistant.installed.cache_clear()
+    assert len(looks) == 3
+
+
+def test_the_app_starts_and_ends_the_watch(monkeypatch, settings):
+    began = []
+    monkeypatch.setattr(assistant, "keep_loaded", began.append)
+    settings("assistant_model", MODEL)
+    with TestClient(create_app()):
+        pass
+    assert len(began) == 1 and began[0].is_set()

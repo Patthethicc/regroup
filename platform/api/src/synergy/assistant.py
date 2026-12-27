@@ -22,7 +22,8 @@ log = logging.getLogger(__name__)
 CONTEXT = 8192  # tokens for the rules, the champions, the talk and the answer. More takes more RAM.
 LONGEST = 450  # tokens in an answer
 PATIENCE = 90  # seconds. Cloudflare gives up shortly after.
-STAYS = "30m"  # how long the model keeps its memory after the last question
+STAYS = "30m"  # in memory after the last question, with ASSISTANT_STAYS_LOADED=false
+LOOKS = 60  # seconds between looks at whether the model is still loaded
 HOURLY = 30  # questions for each person
 
 RULES = """You are Ripple, the little River Sprite from Teamfight Tactics: a glowing drop of water \
@@ -45,6 +46,10 @@ name a rune or item for a champion that the facts don't list for it. If a fact i
 in a few words, then help with what you do have.
 - You may reason from the facts: which ability to wait for, who starts fights, what kind of trade \
 suits a champion, what the general advice means for these champions.
+- An ability that gives damage, range, speed or health gives it to its own champion, unless \
+the facts say it helps allies. Say who does what to whom.
+- Armor is for physical damage, magic resist for magic damage. Choose by the champion's damage in \
+the facts, not by one ability.
 - Only say what an ability or item does if the facts say it. Never explain how two abilities, or \
 an item and a champion, work on each other unless the facts do. Fewer bullets beat a guess.
 - For runes: name the keystone, the rest of the page, and what to change for the opponent if \
@@ -123,7 +128,7 @@ def send(system: str, talk: list[dict], timeout: float = PATIENCE, longest: int 
         "messages": [{"role": "system", "content": system}, *talk],
         "stream": False,
         "think": False,  # an answer now is worth more than a better one after the fight
-        "keep_alive": STAYS,
+        "keep_alive": -1 if get_settings().assistant_stays_loaded else STAYS,
         "options": {"num_ctx": CONTEXT, "num_predict": longest, "temperature": 0.2},
     }
     with ollama(timeout) as http:
@@ -144,6 +149,29 @@ def read_ahead(system: str) -> None:
 
     reading = threading.Thread(target=read, daemon=True)
     reading.start()
+
+
+def loaded() -> bool:
+    model = get_settings().assistant_model
+    with ollama(5) as http:
+        found = http.get("/api/ps").raise_for_status().json()["models"]
+    return (model if ":" in model else f"{model}:latest") in {m["name"] for m in found}
+
+
+def keep_loaded(stop: threading.Event) -> None:
+    """Loads the model after a start, and again whenever Ollama lost it."""
+    stays = get_settings().assistant_stays_loaded
+    while not stop.is_set():
+        try:
+            # Switched off, it only tells a model that is still loaded to leave later.
+            if ready() and loaded() != stays:
+                read_ahead(RULES)
+        except (httpx.HTTPError, ValueError, KeyError) as error:
+            log.warning("Couldn't see whether the assistant is loaded: %s", why(error))
+        else:
+            if not stays:
+                return
+        stop.wait(LOOKS)
 
 
 def why(error: Exception) -> str:

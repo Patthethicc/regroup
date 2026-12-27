@@ -86,12 +86,13 @@ EFFECTS = {
 GUIDE = {
     "Behind or losing lane": (
         r"behind|losing|lost lane|feed\w*|fed\b|come ?back|zoned|bully|bullied|survive|dive[ds]?",
-        "Give up minions before you give up a kill. Let the wave come to your tower, where the "
-        "enemy has to overextend, and catch what is safe. Ask for the wave to be frozen or reset "
-        "rather than fighting back alone. Group with whoever on your team is ahead, take fights "
-        "only with numbers, and trade: when they take one side of the map, take something on the "
-        "other. Against one fed enemy, save crowd control for them and buy resistance to their "
-        "damage type.",
+        "Staying alive comes first: missing some minions costs less than dying, so don't look "
+        "for kills on your own. Stand close enough to get experience and let the wave come to "
+        "your tower, where the enemy has to overextend. Ask your jungler to help push the wave "
+        "in when the enemy holds it out of reach. Group with whoever on your team is ahead and "
+        "fight only with more players than they have. When they take one side of the map, take "
+        "a tower or camps on the other. Against one fed enemy, save crowd control for them and "
+        "buy resistance to their damage type.",
     ),
     "Ahead or after winning lane": (
         r"ahead|won lane|winning|snowball|close (out )?(the )?game|after (the )?(first )?tower",
