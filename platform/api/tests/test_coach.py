@@ -96,7 +96,9 @@ def test_a_follow_up_is_about_the_champion_before(coached):
 
 
 def test_effects_and_items_can_be_asked_for(coached):
-    assert "knock-ups, most played first: Malphite" in coached.look_up("who has knock ups")
+    who = "These champions have knock-ups"
+    assert f"{who}, most played first: Malphite" in coached.look_up("who has knock ups")
+    assert f"{who} for Zed, most played" in coached.look_up("who has knock ups for Zed")
     said = coached.look_up("what does Thornmail do against healing?")
     assert "Thornmail: Applies Wounds." in said and "cut healing: Thornmail" in said
 

@@ -547,11 +547,12 @@ class Coach:
                 if c not in named_too
                 and any(re.search(described, s["text"], re.I) for s in f["spells"])
             ]
-            said = ", ".join(self.name(c) for _, c in sorted(who, reverse=True)[:18])
+            said = ", ".join(self.name(c) for _, c in sorted(who, reverse=True)[:10])
             if said:
+                ally = f" for {' and '.join(self.name(c) for c in named_too)}" if named_too else ""
                 out.append(
-                    f"Champions whose own abilities have {title}, most played first: {said}. They "
-                    f"fit any teammate who needs {title}."
+                    f"These champions have {title}{ally}, most played first: {said}. Name some of "
+                    f"them when asked who has {title}."
                 )
         return out[:2]
 
