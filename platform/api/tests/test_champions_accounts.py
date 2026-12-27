@@ -260,3 +260,19 @@ def test_open_pages_are_limited(browser, monkeypatch):
     answers = [client.get("/api/shared/nothing").status_code for _ in range(4)]
     assert answers == [404, 404, 404, 429]
     assert client.get("/api/health").status_code == 200
+
+
+def test_visitors_are_told_apart_by_the_address_the_web_server_gives(
+    browser, monkeypatch, settings
+):
+    monkeypatch.setattr(limits, "MOST", 1)
+    settings("environment", "production")
+    ask = browser()
+
+    def visit(**headers) -> int:
+        return ask.get("/api/auth/options", headers=headers).status_code
+
+    assert visit(**{"X-Real-IP": "203.0.113.1"}) == 200
+    assert visit(**{"X-Real-IP": "203.0.113.2"}) == 200  # somebody else
+    # a header of their own doesn't make them a new visitor
+    assert visit(**{"X-Real-IP": "203.0.113.1", "CF-Connecting-IP": "6.6.6.6"}) == 429

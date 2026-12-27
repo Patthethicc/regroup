@@ -1,4 +1,5 @@
-# The home server. Nothing is opened to the network: Cloudflare Tunnel connects outwards.
+# The home server. Nothing is opened to the network: the site listens on this machine only, for
+# Tailscale Funnel. Or Cloudflare Tunnel connects outwards.
 name: regroup
 
 x-api: &api
@@ -106,15 +107,19 @@ services:
 
   web:
     build: ./web
+    # Only programs on the server itself can open this. Tailscale Funnel is one.
+    ports: ["127.0.0.1:${WEB_PORT:-8090}:8080"]
     depends_on: [api]
     restart: unless-stopped
     networks: [outside]
 
+  # Only with COMPOSE_PROFILES=cloudflare in .env.
   tunnel:
+    profiles: [cloudflare]
     image: cloudflare/cloudflared:2026.12.2
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     depends_on: [web]
     restart: unless-stopped
     networks: [outside]

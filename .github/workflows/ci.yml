@@ -39,6 +39,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: touch .env && docker compose build
-        env: { POSTGRES_PASSWORD: ci, TUNNEL_TOKEN: ci }
+        env: { POSTGRES_PASSWORD: ci }
       - run: docker compose run --rm --no-deps --entrypoint caddy web validate --config /etc/caddy/Caddyfile
-        env: { POSTGRES_PASSWORD: ci, TUNNEL_TOKEN: ci }
+        env: { POSTGRES_PASSWORD: ci }
+      - name: A visitor can't fake their address
+        run: |
+          cat > echo.py <<'EOF'
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class Echo(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200)
+                  self.end_headers()
+                  self.wfile.write(self.headers.get("X-Real-IP", "none").encode())
+          HTTPServer(("", 8000), Echo).serve_forever()
+          EOF
+          docker network create check
+          docker run -d --network check --network-alias api -v "$PWD/echo.py:/echo.py:ro" regroup-api python /echo.py
+          docker run -d --network check -p 127.0.0.1:8090:8080 regroup-web
+          got=$(curl -s --retry 15 --retry-all-errors --retry-delay 1 --fail http://127.0.0.1:8090/api/x \
+            -H "X-Real-IP: 6.6.6.6" -H "CF-Connecting-IP: 6.6.6.6" -H "X-Forwarded-For: 6.6.6.6, 203.0.113.9")
+          echo "$got"
+          test "$got" = 203.0.113.9

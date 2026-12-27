@@ -76,18 +76,23 @@ With an NVIDIA graphics card, set `COMPOSE_FILE` in `.env` as `.env.example` sho
 
 Without Docker, install Ollama, run `ollama pull` with the model's name, and set `OLLAMA_URL` if it runs elsewhere. `ASSISTANT_RAM_GB` limits nothing then.
 
-## Host it at home through Cloudflare
+## Host it at home
 
-Cloudflare Tunnel connects outwards from the server, so you open no ports on your router and your home address stays hidden. You need Docker on the server and a domain that uses Cloudflare.
+Tailscale Funnel gives the server a free public `https://` address. You need Docker and Tailscale on the server, no domain. You open no ports on your router, and the address doesn't show your home's.
 
-1. **Discord:** make an application at https://discord.com/developers/applications. Under OAuth2, add the redirect `https://YOUR-ADDRESS/api/auth/discord/callback`.
-2. **Cloudflare:** in the Zero Trust dashboard, create a tunnel, choose Docker, and copy only the token. Add a public hostname for your address that points to `http://web:8080`.
-3. **`.env` on the server:** set `BASE_URL` (with `https://`), `SECRET_KEY`, the Discord values, `ADMIN_DISCORD_IDS` (your own ID), `POSTGRES_PASSWORD` and `TUNNEL_TOKEN`.
+1. **Your address** is `https://` and what `tailscale status --json | grep -m1 DNSName` shows, without the dot at the end. It looks like `https://SERVER.something.ts.net`.
+2. **Discord:** make an application at https://discord.com/developers/applications. Under OAuth2, add the redirect `https://YOUR-ADDRESS/api/auth/discord/callback`.
+3. **`.env` on the server:** set `ENVIRONMENT=production`, `BASE_URL` (your address), `SECRET_KEY`, the Discord values, `ADMIN_DISCORD_IDS` (your own ID) and `POSTGRES_PASSWORD`.
 4. In the `platform` folder: `docker compose up -d --build`. If you bring ranked games along, load them now, see [Draft numbers](#draft-numbers). The database is updated before the API starts.
+5. `sudo tailscale funnel --bg 8090`. The first time it may show a link where you allow Funnel. It keeps working after a restart. The address can take 10 minutes to work everywhere.
+
+`tailscale funnel status` shows whether it is on. `sudo tailscale funnel reset` takes the site off the internet, and switches off anything else you share with `tailscale serve` or `funnel`.
+
+**With your own domain on Cloudflare instead:** in the Zero Trust dashboard, create a tunnel, choose Docker, and copy only the token. Add a public hostname for your address that points to `http://web:8080`. In `.env`, set `TUNNEL_TOKEN` and `COMPOSE_PROFILES=cloudflare`. Skip steps 1 and 5. You can then also put Cloudflare Access in front.
 
 To start with a group ready, copy `STARTING_GROUP` and `STARTING_RIOT_IDS` into the server's `.env` too. It is made once, on an empty database, and belongs to the first person in `ADMIN_DISCORD_IDS`. Each friend joins with an invite link and saves their Riot ID, which then links to their Discord account.
 
-Only people in `ADMIN_DISCORD_IDS` or with an invite link can get in. While it is private, you can also put Cloudflare Access in front.
+Only people in `ADMIN_DISCORD_IDS` or with an invite link can get in. Anybody can find the address and see the sign-in page.
 
 **Backups.** The `backup` service saves the database to `./backups` every day, in a file named by the day of the month, so you have about a month of them. They hold personal data, so keep them private, and copy some to another machine. To put one back, which replaces what is there now:
 

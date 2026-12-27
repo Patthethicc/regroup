@@ -12,8 +12,8 @@ seen: dict[tuple[str, int], int] = {}  # one API process, so this is enough
 
 
 def address(request: Request) -> str:
-    """Only the tunnel can reach the server in production, and Cloudflare sets this header."""
-    if get_settings().is_production and (real := request.headers.get("cf-connecting-ip")):
+    """In production only Caddy reaches the API, and it always sets this header itself."""
+    if get_settings().is_production and (real := request.headers.get("x-real-ip")):
         return real
     return request.client.host if request.client else ""
 

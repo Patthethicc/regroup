@@ -16,7 +16,7 @@ League of Legends players in one or more fixed groups on the SEA servers, with s
 Review past Ranked Flex games as a team, and prepare champion picks for the next one.
 
 ## Operating Context
-Used between games. The match assistant is the only part meant for use during a match, on a second screen with no overlay. Hosted on the owner's home server through Cloudflare.
+Used between games. The match assistant is the only part meant for use during a match, on a second screen with no overlay. Hosted on the owner's home server through Tailscale Funnel.
 
 ## Capabilities and Constraints
 - Must work on phones as well as computers.

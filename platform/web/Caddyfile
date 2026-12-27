@@ -1,7 +1,13 @@
-# Serves the page and passes /api on. Cloudflare handles HTTPS, so this speaks plain HTTP inside Docker.
+# Serves the page and passes /api on. Tailscale or Cloudflare handles HTTPS, so this speaks plain HTTP inside Docker.
 {
 	admin off
 	auto_https off
+	# Who is visiting. Tailscale replaces X-Forwarded-For and Cloudflare adds to its end, so the last
+	# address that isn't one of ours is the true one. Anything a visitor writes there is ignored.
+	servers {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
 }
 
 :8080 {
@@ -19,7 +25,9 @@
 	}
 
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up X-Real-IP {client_ip}
+		}
 	}
 	handle {
 		root * /srv
