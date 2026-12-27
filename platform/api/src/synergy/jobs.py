@@ -13,7 +13,7 @@ from procrastinate.jobs import Status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from synergy import accounts, collect, facts, games, pros, recaps, riot, scouting, solo
+from synergy import accounts, china, collect, facts, games, pros, recaps, riot, scouting, solo
 from synergy.config import get_settings
 from synergy.db import get_engine
 from synergy.models import Group, Invite, RiotAccount, ScoutReport, Share, User, UserSession, now
@@ -125,6 +125,12 @@ def refresh_game_facts(timestamp: int = 0) -> None:
 @queue.task(name="refresh_pros", lock="refresh_pros", queueing_lock="refresh_pros")
 def refresh_pros(timestamp: int = 0) -> None:
     pros.refresh()
+
+
+@queue.periodic(cron="22 * * * *")
+@queue.task(name="refresh_china", lock="refresh_china", queueing_lock="refresh_china")
+def refresh_china(timestamp: int = 0) -> None:
+    china.refresh()
 
 
 @queue.task(name="scout", lock="scout")

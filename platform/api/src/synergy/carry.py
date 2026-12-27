@@ -52,7 +52,8 @@ def load(path: Path) -> int:
         raise SystemExit(f"{path} isn't a file made by this app.")
     dates = [c.name for c in GAMES.columns if isinstance(c.type, DateTime)]
     for row in found["games"]:
-        row.update({d: datetime.fromisoformat(row[d]) for d in dates if row[d]})
+        row.update({d: datetime.fromisoformat(row[d]) for d in dates if row.get(d)})
+        row["read_at"] = None  # not read from Riot here
     facts.refresh()  # says which season it is, and which items are finished
     with Session(get_engine()) as db:
         if not facts.current(db):

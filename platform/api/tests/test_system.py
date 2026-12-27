@@ -65,10 +65,14 @@ def test_a_job_cut_off_by_a_crash_doesnt_block_the_rest(db, another_waits):
         if another_waits:
             jobs.refresh_game_facts.defer(timestamp=2)
         jobs.rescue.defer(timestamp=0)
-    jobs.run(wait=False)
-    jobs.run(wait=False)  # the freed job, which a real worker would find by itself
     left = text(
         "SELECT count(*) FROM procrastinate_jobs "
         "WHERE task_name = 'refresh_game_facts' AND status IN ('todo', 'doing')"
     )
+    # The worker's own repeat may queue one more. A blocked one would never go.
+    for _ in range(6):
+        jobs.run(wait=False)
+        db.rollback()
+        if not db.scalar(left):
+            break
     assert db.scalar(left) == 0

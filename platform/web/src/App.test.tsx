@@ -293,17 +293,21 @@ test('a note takes you to its minute, and a new one can be tied to the map', asy
 })
 
 const DRAFTS = { collected: 812, needed: 3000, tables: null, players: { a: [{ champion: 'Garen', role: 'top', games: 9, wins: 5, last: '2026-12-01' }] }, drafts: [] }
+const BANS = ['Zed', 'Yone', 'Ashe', 'Jinx', 'Leona']
+/** All ten bans are in, unless `left` of theirs are missing. */
+const banned = (left = 0) => localStorage.setItem('draft:1', JSON.stringify({ ...empty(), players: { top: 'a', mid: 'k' }, bans: { ours: BANS, theirs: BANS.map((c, i) => (i < 5 - left ? c : null)) } }))
 test('the draft board works before there are numbers, and says how many games are in', async () => {
   answers['/api/groups/1/drafts'] = [200, DRAFTS]
   answers['POST /api/groups/1/drafts'] = [201, {}]
+  banned()
   render(<App />)
   await userEvent.click(await screen.findByRole('link', { name: 'Draft' }))
   expect((await screen.findByText(/Reading ranked games/)).textContent).toContain('812 of 3,000')
   await userEvent.click(screen.getByRole('button', { name: /^Top\s*Ana/ }))
   await userEvent.type(screen.getByLabelText('Champion'), 'ksan{Enter}')
-  expect(await screen.findByRole('button', { name: /K'Sante/ })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: /K'Sante\s*Top/ })).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
-  expect(screen.queryByRole('button', { name: /K'Sante/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /K'Sante\s*Top/ })).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: /^Enemy 1/ }))
   await userEvent.type(screen.getByLabelText('Champion'), 'jax{Enter}')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -311,34 +315,57 @@ test('the draft board works before there are numbers, and says how many games ar
   expect(sent.at(-1)).toMatchObject({ path: '/api/groups/1/drafts', body: { name: 'Draft into Jax', board: { players: { top: 'a', mid: 'k' }, theirs: [{ champion: 'Jax', role: null }, null, null, null, null] } } })
 })
 
-test('with numbers, the draft page shows the chance and suggests a pick', async () => {
-  answers['/api/groups/1/drafts'] = [200, { ...DRAFTS, collected: 5000, tables: madeUpTables({ Garen: 0.55 }) }]
+const CHINA = { day: '2026-12-26', patch: '16.24', rows: [{ champion: 'Shen', role: 'top', win: 53.4, picked: 6.2, banned: 4 }, { champion: 'Fiora', role: 'top', win: 51, picked: 3, banned: 44 }], lanes: { 'Garen|top': { good: [['Jax', 55.6]], bad: [] } } }
+test('the live draft goes from bans to side to picks, and answers what they pick', async () => {
+  answers['/api/groups/1/drafts'] = [200, { ...DRAFTS, collected: 5000, tables: madeUpTables({ Shen: 0.55 }, { 'Garen Jax': 0.62 }), china: CHINA }]
+  banned(1)
   history.replaceState(null, '', '/#draft')
   render(<App />)
-  await userEvent.click(await screen.findByRole('button', { name: /^Enemy 1/ }))
-  await userEvent.type(screen.getByLabelText('Champion'), 'jax{Enter}')
+  expect((await screen.findByText('Their ban')).textContent).toBe('Their ban 5 of 5')
+  await userEvent.type(screen.getByLabelText('What did they ban?'), 'ahri{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: /^Red side/ })) // so they pick first
+  expect(screen.getByText('Their turn').textContent).toBe('Their turn pick 1 of 10')
+  await userEvent.type(screen.getByLabelText('What did they pick?'), 'jax{Enter}')
+  expect(screen.getByText('Your turn').textContent).toBe('Your turn pick 2 of 10')
   expect(await screen.findByText(/to win/, {}, { timeout: 4000 })).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: 'Picks' }))
-  await userEvent.selectOptions(await screen.findByLabelText('Role'), 'top')
-  await userEvent.click(await screen.findByRole('button', { name: /^Garen/ }, { timeout: 4000 }))
+  await userEvent.click(await screen.findByRole('button', { name: /Top\s*Ana/, pressed: true }))
+  const garen = await screen.findByRole('button', { name: /^Garen/ }, { timeout: 4000 })
+  expect(garen.textContent).toContain('Wins 56% into Jax in China.')
+  expect(garen.textContent).toMatch(/\+\d\.\d into them/)
+  await userEvent.click(screen.getByRole('button', { name: /^Why\s*Garen/ }))
   expect(screen.getByText(/Ana won 5 of 9/)).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: 'Pick' }))
+  await userEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+  await userEvent.click(screen.getByRole('button', { name: 'China' }))
+  expect((await screen.findByRole('button', { name: /^Shen/ }, { timeout: 4000 })).textContent).toContain('Wins 53.4% there, in 6% of games.')
+  await userEvent.click(screen.getByRole('button', { name: 'They play' }))
+  await userEvent.click(await screen.findByRole('button', { name: /^Garen/ }, { timeout: 4000 }))
   expect(await screen.findByRole('button', { name: /^Garen\s*Top, Ana/ })).toBeTruthy()
-}, 15000)
+  expect(screen.getByText('Your turn').textContent).toBe('Your turn pick 3 of 10') // red picks twice in a row
+}, 20000)
 
-test('the board says what to do next, and asks for the side once the bans are in', async () => {
-  answers['/api/groups/1/drafts'] = [200, DRAFTS]
-  const bans = ['Zed', 'Yone', 'Ashe', 'Jinx', 'Leona'], start = { side: 'blue', players: {}, ours: {}, theirs: [null, null, null, null, null], bans: { ours: bans, theirs: [...bans.slice(0, 4), null] }, order: [] }
-  localStorage.setItem('draft:1', JSON.stringify(start))
+test('bans can come from the super server, and can be skipped', async () => {
+  answers['/api/groups/1/drafts'] = [200, { ...DRAFTS, collected: 5000, tables: madeUpTables(), china: CHINA }]
   history.replaceState(null, '', '/#draft')
   render(<App />)
-  expect(await screen.findByRole('button', { name: 'Add your pick' })).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: 'Their ban 5: empty' }))
-  await userEvent.type(screen.getByLabelText('Champion'), 'ahri{Enter}')
-  await userEvent.click(await screen.findByRole('button', { name: /^Red side/ }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Add their pick' }))
-  expect(screen.getByRole('heading', { name: 'Enemy 1' })).toBeTruthy()
-  localStorage.clear()
+  expect((await screen.findByText('Your ban')).textContent).toBe('Your ban 1 of 5')
+  await userEvent.click(screen.getByRole('button', { name: 'China' }))
+  await userEvent.click(screen.getByRole('button', { name: /^Ban\s*Fiora/ }))
+  expect(screen.getByRole('button', { name: 'Your ban 1: Fiora' })).toBeTruthy()
+  expect(screen.getByText('Your ban').textContent).toBe('Your ban 2 of 5')
+  await userEvent.click(screen.getByRole('button', { name: 'Go to picks' }))
+  await userEvent.click(await screen.findByRole('button', { name: /^Blue side/ }))
+  expect(screen.getByText('Your turn').textContent).toBe('Your turn pick 1 of 10')
+})
+
+test('the draft page says whether games are arriving', async () => {
+  answers['/api/groups/1/drafts'] = [200, DRAFTS]
+  const region = { region: 'KR', games: 500, wanted: 12500, last_hour: 90, last_read: new Date().toISOString() }
+  answers['/api/collecting'] = [200, { state: 'reading', games: 500, wanted: 50000, last_hour: 90, last_read: region.last_read, regions: [region], china: '2026-12-26' }]
+  history.replaceState(null, '', '/#draft')
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /Collecting games now\s*90 in the last hour/ }))
+  expect(screen.getByRole('row', { name: /Korea 500 \+90/ })).toBeTruthy()
+  expect(screen.getByText(/numbers from 26 December|numbers from December 26/)).toBeTruthy()
 })
 
 const five = (games: number) => ({ people: ['a', 'k'], games, wins: 6, verdict: null })
@@ -558,4 +585,23 @@ test('runes and items follow the enemies on the board', async () => {
   expect((await screen.findByText(/Into Zed/)).textContent).toBe("Into Zed, 40% take Aery. It's usually 15%.")
   expect(screen.getByText(/of pages/).textContent).toBe('75% of pages')
   expect(screen.getByText(/mostly magic/).textContent).toContain("Banshee's (30%, usually 12%)")
+})
+
+test('the draft has a chat that knows the board, and shows lists and bold words', async () => {
+  answers['/api/groups/1/drafts'] = [200, { collected: 100, needed: 1000, tables: null, players: {}, drafts: [] }]
+  answers['/api/groups/1/live'] = [200, LIVE]
+  answers['POST /api/groups/1/live/ask'] = [200, { answer: 'Take **Electrocute**.\n- Short trades\n- <b>No markup</b>', sources: [{ title: 'Mid tips', url: 'https://www.reddit.com/r/x/1' }] }]
+  HTMLDialogElement.prototype.show ??= function (this: HTMLDialogElement) { this.open = true }
+  history.replaceState(null, '', '/#draft')
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ask Ripple' }))
+  await userEvent.selectOptions(screen.getByLabelText('I play'), 'mid')
+  await userEvent.click(screen.getByRole('button', { name: 'Who should we ban, and why?' }))
+  expect((await screen.findByText('Electrocute')).tagName).toBe('B')
+  expect(screen.getByText('<b>No markup</b>').tagName).toBe('LI')
+  expect(screen.getByRole('link', { name: 'Mid tips' }).getAttribute('href')).toBe('https://www.reddit.com/r/x/1')
+  const body = sent.at(-1)?.body as { draft: object; question: string }
+  expect(body.draft).toMatchObject({ side: 'blue', turn: 'our ban', seat: 2, ideas: [] })
+  await userEvent.click(screen.getByRole('button', { name: 'Poke Ripple' }))
+  expect(screen.getByText(/tickles/)).toBeTruthy()
 })

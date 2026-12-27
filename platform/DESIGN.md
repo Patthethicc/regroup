@@ -26,3 +26,5 @@ This replaces earlier rules where they differ.
 - **Buttons over scrolling, on every size:** a phone shows one part, picked at the bottom. Desktop shows a few parts side by side, picked under the title (`Views` in `bits.tsx`, with matching sets in `style.css`).
 - **Next to pros:** `ProLines`. The middle line is the average pro, a filled square is the player, an empty one their usual. Words say the same for screen readers.
 - **Draft room on desktop:** our five left, theirs right, over champion art; win chance bar and bans on top.
+- **Ripple:** the River Sprite (`web/src/art/ripple.webp`, Riot's art) speaks in a bubble. It floats, squashes while thinking, hops when it answers or is poked, and pales when something failed. One playful remark per answer at most. Nothing moves with reduced motion.
+- **Live draft:** one place for bans, side and picks. It shows whose turn it is and the ten picks in order. On their turn you type what they took; on yours, one answer, who should pick first, and a short list. Pressing a champion picks it, Why explains it.

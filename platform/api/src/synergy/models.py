@@ -1,7 +1,7 @@
 """Database tables. Change these, then make a migration (see the README)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -333,6 +333,8 @@ class DraftGame(Base):
     blue_won: Mapped[bool | None]
     seconds: Mapped[int | None]
     bans: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))  # champions, by Riot's key
+    # When it was read from Riot. Empty for games read before this was kept, or loaded from a file.
+    read_at: Mapped[datetime | None] = mapped_column(index=True, default=now)
     # Ten of [champion, physical, magic, true damage, main rune, items, [kills, deaths, assists,
     # CS, gold, vision], whole rune page] by slot. Early rows end sooner. Empty for a game that
     # can't be used.
@@ -490,6 +492,18 @@ class ProTables(Base):
     checked_at: Mapped[datetime]
     games: Mapped[int]
     data: Mapped[bytes]
+
+
+class ChinaTables(Base):
+    """How champions do on the Chinese super server, from Tencent's champion page. One row."""
+
+    __tablename__ = "china_tables"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    checked_at: Mapped[datetime]
+    day: Mapped[date]
+    patch: Mapped[str] = mapped_column(String(10))
+    data: Mapped[dict] = mapped_column(JSONB)
 
 
 class Question(Base):

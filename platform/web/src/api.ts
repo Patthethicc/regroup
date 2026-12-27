@@ -106,6 +106,7 @@ export const api = {
   startGoal: (group: string, habit: string) => ask<Goal>(`/groups/${id(group)}/practice`, { habit }),
   endGoal: (group: string) => ask<void>(`/groups/${id(group)}/practice`, {}, 'DELETE'),
   drafts: (group: string) => ask<DraftPage>(`/groups/${id(group)}/drafts`),
+  collecting: () => ask<Collecting>('/collecting'),
   saveDraft: (group: string, name: string, board: Board) => ask<SavedDraft>(`/groups/${id(group)}/drafts`, { name, board }),
   removeDraft: (group: string, draft: string) => ask<void>(`/groups/${id(group)}/drafts/${id(draft)}`, {}, 'DELETE'),
   addFriend: (group: string, riot_id: string) => ask<void>(`/groups/${id(group)}/members`, { riot_id }),
@@ -132,10 +133,12 @@ export const api = {
   findGame: (group: string) => ask<LiveTeams>(`/groups/${id(group)}/live/find`, {}),
   sheet: (group: string, theirs: string[]) => ask<Sheet[]>(`/groups/${id(group)}/live/sheet`, { theirs }),
   readyLive: (group: string, teams: LiveTeams) => ask<void>(`/groups/${id(group)}/live/ready`, teams),
-  askLive: (group: string, teams: LiveTeams, question: string, before: Said[]) => ask<{ answer: string }>(`/groups/${id(group)}/live/ask`, { ...teams, question, before }),
+  askLive: (group: string, teams: LiveTeams, question: string, before: Said[]) => ask<{ answer: string; sources?: Source[] }>(`/groups/${id(group)}/live/ask`, { ...teams, question, before }),
   checkGames: (group: string) => ask<void>(`/groups/${id(group)}/games/check`, {}),
   accept: (token: string) => ask<Group>(`/invites/${id(token)}/accept`, {}),
 }
+/** A Reddit post the answer could use. */
+export interface Source { title: string; url: string }
 /** Seats are 0 to 4, top to support. People are member IDs. */
 export interface SeatRecord { person: string; seat: number; games: number; wins: number; champions: { champion: string; champion_name: string; games: number; wins: number }[] }
 export interface Together { people: string[]; games: number; wins: number; verdict?: 'better' | 'worse' | null }
@@ -148,7 +151,9 @@ export interface ScoutReport { id: string; name: string; state: 'waiting' | 'rea
 export interface Share { id: string; match_id: string; names: boolean; author: string | null; expires_at: string; can_delete: boolean; url: string | null }
 export interface Recaps { on: boolean; channel: string | null; problem: string | null }
 export interface LiveStart { patch: string; chat: boolean; champions: [id: string, name: string][] }
-export interface LiveTeams { ours: string[]; theirs: string[]; me: string | null }
+/** Seats are 0 to 4, by champion. */
+export interface LiveTeams { ours: string[]; theirs: string[]; me: string | null; seats?: Record<string, number>; draft?: LiveBoard }
+export interface LiveBoard { side: 'blue' | 'red'; turn: 'our ban' | 'their ban' | 'our pick' | 'their pick' | 'done'; bans: string[]; ideas: { champion: string; seat: number; win: number }[]; ban_ideas: string[]; seat: number | null }
 export interface Sheet { champion: string; name: string; tags: string[]; abilities: { key: string; name: string; text: string; cooldown: string | null }[]; tips: string[]; damage: [physical: number, magic: number, other: number] | null; build: { seat: number; games: number; runes: [string, number][]; items: [string, number][] } | null }
 export interface Plan { champion: string; seat: number; text: string; author: string | null; changed_at: string }
 export interface ChampionStart { patch: string; champions: [id: string, name: string][]; plans: Plan[] }
@@ -164,5 +169,8 @@ export interface GameHelp { builds: Record<string, Omit<Build, 'seat'> & Tuned>;
 export interface Said { role: 'user' | 'assistant'; content: string }
 export interface PlayedChampion { champion: string; role: 'top' | 'jungle' | 'mid' | 'adc' | 'support'; games: number; wins: number; last: string }
 export interface SavedDraft { id: string; name: string; author: string | null; created_at: string; can_delete: boolean; board: Board }
-export interface DraftPage { collected: number; needed: number; live?: string; tables: unknown; players: Record<string, PlayedChampion[]>; drafts: SavedDraft[] }
+export interface DraftPage { collected: number; needed: number; live?: string; tables: unknown; players: Record<string, PlayedChampion[]>; drafts: SavedDraft[]; china?: China | null }
+/** The Chinese super server, and who each champion does best and worst against in all of China. */
+export interface China { day: string; patch: string; rows: { champion: string; role: PlayedChampion['role']; win: number; picked: number; banned: number }[]; lanes: Record<string, { good: [string, number][]; bad: [string, number][] }> }
+export interface Collecting { state: 'reading' | 'waiting' | 'full' | 'off' | 'stopped' | 'no_key' | 'refused' | 'down'; games: number; wanted: number; last_hour: number; last_read: string | null; regions: { region: string; games: number; wanted: number; last_hour: number; last_read: string | null }[]; china: string | null }
 export const discordLogin = (invite: string | null) => `/api/auth/discord/login${invite ? `?invite=${id(invite)}` : ''}`

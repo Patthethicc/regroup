@@ -1,7 +1,7 @@
 """The draft page: champion tables, what each member plays, and saved practice drafts."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Integer, case, cast, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from synergy import facts
+from synergy import china, facts
 from synergy.analysis.champions import spelled
 from synergy.collect import ENOUGH, held
 from synergy.db import get_db
@@ -85,6 +85,15 @@ class Played(BaseModel):
     last: str
 
 
+class China(BaseModel):
+    """The super server's champions, and who they do best and worst against in all of China."""
+
+    day: date
+    patch: str
+    rows: list[dict]
+    lanes: dict[str, dict]
+
+
 class DraftPage(BaseModel):
     collected: int
     needed: int
@@ -92,6 +101,7 @@ class DraftPage(BaseModel):
     tables: dict | None  # what the draft model reads. Empty until there are enough games
     players: dict[uuid.UUID, list[Played]]
     drafts: list[DraftOut]
+    china: China | None
 
 
 def show(draft: Draft, member: Membership) -> DraftOut:
@@ -149,7 +159,7 @@ def champions_played(db: Session, group_id: uuid.UUID) -> dict[uuid.UUID, list[P
 def show_drafts(
     member: Membership = Depends(group_member()), db: Session = Depends(get_db)
 ) -> DraftPage:
-    made = db.get(DraftTables, 1)
+    made, seen = db.get(DraftTables, 1), china.current(db)
     saved = db.scalars(
         select(Draft)
         .where(Draft.group_id == member.group_id)
@@ -163,6 +173,7 @@ def show_drafts(
         tables=unpack(made.data) if made and made.games >= ENOUGH else None,
         players=champions_played(db, member.group_id),
         drafts=[show(d, member) for d in saved],
+        china=China(day=seen.day, patch=seen.patch, **seen.data) if seen else None,
     )
 
 

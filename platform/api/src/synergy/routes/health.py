@@ -15,10 +15,14 @@ class Health(BaseModel):
     worker: bool  # whether the background worker gave a sign of life in the last two minutes
 
 
-@router.get("/health")
-def health(db: Session = Depends(get_db)) -> Health:
+def worker_alive(db: Session) -> bool:
     alive = text(
         "SELECT EXISTS (SELECT FROM procrastinate_workers "
         "WHERE last_heartbeat > now() - interval '2 minutes')"
     )
-    return Health(status="ok", worker=db.scalar(alive))
+    return db.scalar(alive)
+
+
+@router.get("/health")
+def health(db: Session = Depends(get_db)) -> Health:
+    return Health(status="ok", worker=worker_alive(db))

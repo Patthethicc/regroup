@@ -195,3 +195,39 @@ def test_saved_drafts(group, browser):  # noqa: F811
     assert owner.delete(f"{url}/drafts/{uuid.uuid4()}").status_code == 404
     assert owner.delete(one).status_code == 204
     assert owner.get(f"{url}/drafts").json()["drafts"] == []
+
+
+def test_says_whether_games_are_arriving(ladder, db, group, browser, settings, monkeypatch):  # noqa: F811
+    from synergy.routes import collecting
+
+    owner = group[0]
+
+    def seen():
+        return owner.get("/api/collecting").json()
+
+    assert browser().get("/api/collecting").status_code == 401
+    assert seen()["state"] == "stopped"  # no worker runs in the tests
+    monkeypatch.setattr(collecting, "worker_alive", lambda db: True)
+    assert (seen()["state"], seen()["last_read"]) == ("waiting", None)
+    settings("draft_games", 5)
+    old_game(db, "SG2_old", 40)
+    db.get(DraftGame, "SG2_old").read_at = now() - timedelta(hours=3)
+    db.commit()
+    assert (seen()["state"], seen()["last_hour"]) == ("waiting", 0)
+    collect.collect(seconds=0.5)
+    now_on = seen()
+    assert (now_on["state"], now_on["games"], now_on["last_hour"]) == ("reading", 3, 2)
+    assert now_on["regions"][0] | {"last_read": 0} == {
+        "region": "SG2",
+        "games": 3,
+        "wanted": 5,
+        "last_hour": 2,
+        "last_read": 0,
+    }
+    ladder["status"] = 403
+    collect.collect(seconds=0.5)
+    assert seen()["state"] == "refused"
+    settings("riot_api_key", SecretStr(""))
+    assert seen()["state"] == "no_key"
+    settings("draft_games", 0)
+    assert seen()["state"] == "off"

@@ -9,6 +9,7 @@ from synergy import assistant, facts
 from synergy import riot as client_code
 from synergy.analysis.champions import builds
 from synergy.config import Settings
+from synergy.games import pack, unpack
 from synergy.models import GameFacts, Question
 from synergy.routes import live
 from tests.test_games import group  # noqa: F401
@@ -23,6 +24,7 @@ def champion(name, key):
         "name": name,
         "tags": ["Mage"],
         "enemytips": ["Dodge."],
+        "allytips": ["Hit first."],
     } | {
         "spells": [spell] * 4,
         "passive": passive,
@@ -44,7 +46,11 @@ def site(monkeypatch, db):
             }
         },
         "runesReforged": [
-            {"id": 8, "name": "Tree", "slots": [{"runes": [{"id": 9, "name": "R"}]}]}
+            {
+                "id": 8,
+                "name": "Tree",
+                "slots": [{"runes": [{"id": 9, "name": "R", "shortDesc": "Hits <b>hard</b>."}]}],
+            }
         ],
     }
 
@@ -75,6 +81,15 @@ def test_facts_are_kept_until_the_next_patch(site, db):
     db.commit()
     facts.refresh()
     assert len(site["asked"]) == 5  # the same patch, so only the version was read
+
+
+def test_facts_kept_by_an_older_version_are_read_again(site, db):
+    row = db.get(GameFacts, 1)
+    row.data = pack({k: v for k, v in unpack(row.data).items() if k != "shape"})
+    db.commit()
+    facts.refresh()
+    db.expire_all()
+    assert facts.current(db)["about"]["R"] == "Hits hard ."
 
 
 def test_builds_count_finished_items_once():
@@ -169,7 +184,7 @@ def chat(site, group, settings, monkeypatch):  # noqa: F811
 def test_the_chat_gets_champions_and_no_people(chat, db):
     state, ask = chat
     before = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
-    assert ask(before=before).json() == {"answer": "Dodge it."}
+    assert ask(before=before).json() == {"answer": "Dodge it.", "sources": []}
     sent = state["sent"][0]
     system = sent["messages"][0]["content"]
     assert "Zed" in system and "10/9/8" in system and "The player is on Ahri" in system
@@ -179,6 +194,27 @@ def test_the_chat_gets_champions_and_no_people(chat, db):
     for private in ("Kai", "SG2", "puuid", "Friends"):
         assert private not in whole
     assert len(db.scalars(select(Question)).all()) == 1
+
+
+def test_the_chat_works_without_a_game_or_enemies(chat):
+    state, ask = chat
+    assert ask("Who counters Jax?", theirs=[], ours=[], me=None).status_code == 200
+    sent = state["sent"][0]["messages"]
+    assert "No enemy champions" in sent[0]["content"]
+    assert "## Jax" in sent[-1]["content"] and sent[-1]["content"].endswith("Who counters Jax?")
+
+
+def test_the_chat_knows_the_draft(chat):
+    state, ask = chat
+    draft = {"side": "red", "turn": "our pick", "bans": ["Jax"], "seat": 2}
+    draft["ideas"] = [{"champion": "Ahri", "seat": 2, "win": 52.34}]
+    assert ask("What next?", ours=[], me=None, seats={"Zed": 1}, draft=draft).status_code == 200
+    said = state["sent"][0]["messages"][-1]["content"]
+    assert "on red side. Now: our pick" in said and "Their picks: Zed jungle" in said
+    assert "Ahri mid (52.3% to win)" in said and "nobody can pick them: Jax" in said
+    assert "The player plays mid." in said
+    draft["ideas"][0]["win"] = 101
+    assert ask("What next?", draft=draft).status_code == 422
 
 
 def test_friends_in_one_game_share_the_start_of_the_prompt(chat):

@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     draft_regions: str = "SG2,KR,EUW1,NA1"
     # Reads professional games from Leaguepedia once a week.
     pro_data: bool = True
+    # Reads how champions do on the Chinese super server, from Tencent's public champion page.
+    china_data: bool = True
+    # What players write on Reddit, through its official API. Off without all three.
+    reddit_client_id: str = ""
+    reddit_client_secret: SecretStr = SecretStr("")
+    reddit_user: str = ""  # the Reddit account that owns the app. Reddit wants it in each request
+    # Besides these, the subreddit of each champion in a question, such as KhaZixMains.
+    reddit_subreddits: str = "summonerschool,leagueoflegends,Jungle_Mains,ADCMains,supportlol"
+    # Popular builds from Mobalytics. Private use only. Off without a key.
+    mobalytics_key: SecretStr = SecretStr("")
     # The match assistant's chat, answered by Ollama on this server. Off without a model.
     assistant_model: str = ""
     assistant_ram_gb: float = 9  # Docker Compose holds Ollama to it

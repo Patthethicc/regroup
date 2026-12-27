@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Group, type LiveStart, type LiveTeams, type Said, type Sheet } from './api.ts'
+import { api, type Group, type LiveStart, type LiveTeams, type Sheet } from './api.ts'
 import type { Board } from './board.ts'
 import { Dialog, Face, Loading, Pager, Problem, useAction, Views } from './bits.tsx'
 import { SEATS } from './lineup.ts'
+import { Chat } from './Ripple.tsx'
 
 type View = 'teams' | 'facts' | 'chat'
 const VIEWS: [View, string][] = [['teams', 'Champions'], ['facts', 'Facts'], ['chat', 'Ask']]
@@ -57,8 +58,8 @@ function Room({ group, start, onBack }: { group: Group; start: LiveStart; onBack
     <section data-part="facts" aria-labelledby="v-facts"><h2 id="v-facts" className="not-phone">Facts</h2>
       {problem && <Problem>{problem}</Problem>}
       {!teams.theirs.length ? <p>Add their champions first.</p> : same ? <Facts sheets={sheets} patch={start.patch} /> : !problem && <p role="status">Loading…</p>}</section>
-    <section data-part="chat" aria-labelledby="v-chat"><h2 id="v-chat" className="not-phone">Ask</h2>
-      {!start.chat ? <p>{group.role === 'viewer' ? 'Viewers can read the facts. Players can also ask questions.' : "The chat isn't available right now. The facts work without it."}</p> : !teams.theirs.length ? <p>Add their champions first.</p> : <Chat key={wanted} {...{ group, teams }} foe={name(teams.theirs[0]!)} />}</section>
+    <section data-part="chat" aria-labelledby="v-chat"><h2 id="v-chat" className="not-phone">Ask Ripple</h2>
+      {!start.chat ? <p>{group.role === 'viewer' ? 'Viewers can read the facts. Players can also ask questions.' : "The chat isn't available right now. The facts work without it."}</p> : <Chat {...{ group, teams }} starters={starters(teams, name)} />}</section>
     {slot && <Picker start={start} teams={teams} now={teams[slot.side][slot.i] ?? null} title={slot.side === 'ours' ? 'Your team' : 'Their team'} name={name} onClose={() => setSlot(null)} onPick={put} />}
   </div>
 }
@@ -94,19 +95,10 @@ function Tips({ tips }: { tips: string[] }) {
   return <><p><b>Riot's tips against it</b><br />{tips[page]}</p><Pager page={page} pages={tips.length} onPage={setPage} /></>
 }
 
-function Chat({ group, teams, foe }: { group: Group; teams: LiveTeams; foe: string }) {
-  const [talk, setTalk] = useState<Said[]>([]), [text, setText] = useState(''), [page, setPage] = useState(0)
-  const ask = useAction(async (question: string) => { const { answer } = await api.askLive(group.id, teams, question, talk.slice(-6)); setTalk([...talk, { role: 'user', content: question }, { role: 'assistant', content: answer }]); setPage(talk.length / 2); setText('') })
-  // The model needs a while to read five champions, so it starts before anybody asks.
-  useEffect(() => { if (teams.theirs.length === 5) api.readyLive(group.id, teams).catch(() => {}) }, [])
-  const starters = [`What should we watch for from ${foe}?`, 'Who on their team can start a fight?', 'Which of their abilities can I dodge?']
-  return <>
-    {ask.problem && <Problem>{ask.problem}</Problem>}
-    <div role="status">{ask.busy ? <p>Thinking… The first answer can take a minute.</p> : talk[page * 2] && <div className="said"><p><b>{talk[page * 2]!.content}</b></p><p>{talk[page * 2 + 1]!.content}</p></div>}</div>
-    <Pager page={page} pages={talk.length / 2} onPage={setPage} />
-    {!talk.length && !ask.busy && <ul className="work">{starters.map((q) => <li key={q}><button onClick={() => ask.run(q)}>{q}</button></li>)}</ul>}
-    <form onSubmit={(e) => { e.preventDefault(); void ask.run(text.trim()) }}><label htmlFor="question">Your question</label>
-      <div className="row two"><input id="question" required maxLength={400} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} /><button className="main" disabled={ask.busy}>Ask</button></div></form>
-    <p className="soft">Written by AI on this server, so check anything important. It doesn't see your match, and questions aren't saved.</p>
-  </>
+/** Questions that fit what is known about the game. */
+function starters({ me, theirs }: LiveTeams, name: (c: string) => string): string[] {
+  if (me && theirs.length) return [`Which runes for ${name(me)} here?`, `How do I play ${name(me)} into this team?`, 'Who starts their fights?']
+  if (me) return [`Which runes for ${name(me)}?`, `Who counters ${name(me)}?`, `Who goes well with ${name(me)}?`]
+  if (theirs.length) return [`How do we counter ${name(theirs[0]!)}?`, 'Who starts their fights?', 'What do we buy against them?']
+  return ['Who counters Yasuo?', 'Best support for Jinx?', 'What do I do when I lose lane?']
 }

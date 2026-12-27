@@ -128,3 +128,10 @@ Different from the originals:
 - **Pro wards** are lists of places. The bush shapes for flex-review's map (`bushes.json`) aren't in its repo.
 
 Not built: "Does extra farm help?" (needs 20,000 ranked timelines), which role pros pick at each turn (that data isn't in the repo), death chains against chance (flex-review's longer tilt test). A29 to A34 stay research tools, not pages. B29 pro strength was tested and made the win chance worse, so it is off.
+
+## Live draft, China and collecting (added 2026-12-27)
+
+- **Live draft** (after `pre-game-guide`'s `DraftRoom.tsx`): bans, side and picks in one place, in the real order. Suggestions and who should pick first are worked out again after every champion. Code: `web/src/Draft.tsx`, `board.ts`.
+- **Chinese super server:** win, pick and ban rates, and China-wide counters into the lane opponent. Shown only. Code: `api/src/synergy/china.py`.
+- **Is it collecting?** A line on the draft page with games in the last hour, and each region behind it. Code: `routes/collecting.py`, `web/src/Collecting.tsx`.
+- **Ripple, the chat** (C22, extended): works in the draft room, in game and without any champions entered. It looks up runes, items, lanes, partners, abilities and general advice for each question. Code: `api/src/synergy/coach.py`, `analysis/pairs.py`, `assistant.py`, `web/src/Ripple.tsx`.

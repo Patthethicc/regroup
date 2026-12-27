@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Member } from './api.ts'
-import { empty, lineup, nextBan, put, seatPlayer, setEnemySeat, swap, taken, toolsFor, turn } from './board.ts'
+import { empty, lineup, nextBan, phaseAfter, put, seatPlayer, sequence, setEnemySeat, swap, taken, toolsFor, turn } from './board.ts'
 import { madeUpTables } from './draft.fixture.ts'
 
 const kai = { id: 'k', name: 'Kai' } as Member, rin = { id: 'r', name: 'Rin' } as Member
@@ -64,4 +64,14 @@ test('offers what a player plays, best first, and never a banned champion', () =
   expect(t.advisor!.picks(t.state(b), 'top', 'meta', 5)[0]!.champion).toBe('Shen')
   const banned = put(b, { team: 'ban', ours: true, i: 0 }, 'Shen')
   expect(t.advisor!.picks(t.state(banned), 'top', 'meta', 9).map((p) => p.champion)).not.toContain('Shen')
+})
+
+test('the draft goes from bans to picks, and correcting a ban later does not jump', () => {
+  let b = empty()
+  for (let i = 0; i < 10; i++) { const n = put(b, nextBan(b)!, `C${i}`); expect(phaseAfter(b, n, 'bans')).toBe(i < 9 ? 'bans' : 'picks'); b = n }
+  const picked = put(b, { team: 'ours', seat: 'top' }, 'Ornn'), wrong = put(picked, { team: 'ban', ours: true, i: 0 }, null)
+  expect(phaseAfter(picked, wrong, 'bans')).toBe('bans')
+  expect(phaseAfter(picked, empty(), 'picks')).toBe('bans')
+  expect(phaseAfter(empty(), { ...empty(), side: 'red' }, 'picks')).toBe('picks') // the bans were skipped
+  expect(sequence({ ...picked, side: 'red' }).slice(0, 3)).toEqual([{ ours: false, champion: null }, { ours: true, champion: 'Ornn' }, { ours: true, champion: null }])
 })

@@ -8,6 +8,7 @@ from synergy.config import get_settings
 from synergy.routes import (
     auth,
     champions,
+    collecting,
     drafts,
     games,
     groups,
@@ -62,7 +63,18 @@ def create_app() -> FastAPI:
         recaps,
         live,
     )
-    for routes in (health, auth, me, groups, invites, champions, *group_pages, recaps, live):
+    for routes in (
+        health,
+        auth,
+        me,
+        collecting,
+        groups,
+        invites,
+        champions,
+        *group_pages,
+        recaps,
+        live,
+    ):
         app.include_router(routes.router, prefix="/api")
     app.include_router(games.trend_router, prefix="/api")
     return app

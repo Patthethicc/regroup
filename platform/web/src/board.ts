@@ -100,3 +100,17 @@ export function turn(b: Board, t: Tools): { ours: boolean; number: number } | nu
   const now = currentTurn(t.state(b), t.model)
   return now.slot ? { ours: now.ours, number: now.slot.index + 1 } : null
 }
+/** The ten picks in order: whose each one is, and what was picked. */
+export function sequence(b: Board): { ours: boolean; champion: string | null }[] {
+  const mine = b.side === 'blue' ? 'B' : 'R', us = b.order.map((s) => b.ours[s] ?? null), them = b.theirs.flatMap((e) => (e ? [e.champion] : []))
+  return format.pickOrder.map((turn) => { const ours = turn.startsWith(mine); return { ours, champion: (ours ? us : them).shift() ?? null } })
+}
+export const picksIn = (b: Board) => Object.keys(b.ours).length + b.theirs.filter(Boolean).length
+/** Bans or picks, after the board changed. Correcting a ban in the middle of the picks doesn't jump away. */
+export function phaseAfter(was: Board, now: Board, phase: Phase): Phase {
+  if (now.side !== was.side) return phase // choosing a side after skipping the bans
+  if (picksIn(now) !== picksIn(was)) return picksIn(now) || !nextBan(now) ? 'picks' : 'bans'
+  if (!picksIn(now) && ![...now.bans.ours, ...now.bans.theirs].some(Boolean)) return 'bans'
+  return nextBan(was) && !nextBan(now) ? 'picks' : phase
+}
+export type Phase = 'bans' | 'picks'

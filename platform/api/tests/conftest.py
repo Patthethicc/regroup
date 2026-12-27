@@ -28,7 +28,7 @@ from pydantic import SecretStr
 from sqlalchemy import make_url, text
 from sqlalchemy.orm import Session
 
-from synergy import facts, limits, migrate, pros, recaps
+from synergy import china, facts, limits, migrate, mobalytics, pros, recaps, reddit
 from synergy import riot as riot_client
 from synergy.config import get_settings
 from synergy.db import get_engine
@@ -64,8 +64,13 @@ def fresh_limits():
 def no_outside_world(monkeypatch):
     """Tests put pretend sites in place of these. Nothing real is ever called."""
     closed = httpx.MockTransport(lambda request: httpx.Response(500))
-    for module in (facts, pros, recaps, riot_client):
+    for module in (china, facts, mobalytics, pros, recaps, reddit, riot_client):
         monkeypatch.setattr(module, "transport", closed)
+    monkeypatch.setattr(reddit, "memory", reddit.Memory())
+    monkeypatch.setattr(mobalytics, "memory", mobalytics.Memory())
+    monkeypatch.setattr(get_settings(), "mobalytics_key", SecretStr(""))
+    for name in ("reddit_client_id", "reddit_user"):  # whatever the owner's .env says
+        monkeypatch.setattr(get_settings(), name, "")
 
 
 @pytest.fixture

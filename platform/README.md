@@ -42,7 +42,9 @@ After changing `api/src/synergy/models.py`: `uv run alembic revision --autogener
 
 ## Draft numbers
 
-The worker reads Ranked Flex games (Gold to Emerald) from SEA, Korea, West Europe and North America (`DRAFT_REGIONS`) whenever nobody else needs Riot. Riot limits each region separately, so all four are read at once, about 100 to 160 games a minute together. It keeps champions, damage and the result, never who played. It holds this season's newest 50,000 games (`DRAFT_GAMES`), an equal share from each region: once full, each new game pushes out the oldest. When a new season starts, last season's games go as soon as 3,000 new ones are in. The draft page shows win chances from 3,000 games and calls them early until 10,000. `DRAFT_GAMES=0` in `.env` switches this off.
+The worker reads Ranked Flex games (Gold to Emerald) from SEA, Korea, West Europe and North America (`DRAFT_REGIONS`) whenever nobody else needs Riot. Riot limits each region separately, so all four are read at once, about 100 to 160 games a minute together. It keeps champions, damage and the result, never who played. It holds this season's newest 50,000 games (`DRAFT_GAMES`), an equal share from each region: once full, each new game pushes out the oldest. When a new season starts, last season's games go as soon as 3,000 new ones are in. The draft page shows win chances from 3,000 games and calls them early until 10,000. `DRAFT_GAMES=0` in `.env` switches this off. The draft page has a line that says whether games are arriving, with each region's count behind it.
+
+Riot's API doesn't cover China. How champions do on the Chinese super server comes from Tencent's public champion page (`api/src/synergy/china.py`), two requests every six hours. It is shown beside our own numbers and never counted in the win chance, because the page gives no number of games. Tencent states no licence for it, so set `CHINA_DATA=false` before opening the site to everyone.
 
 **Start a new server with games you already have**, instead of five to eight hours of reading. The file holds ranked games and pro numbers, nothing about your group.
 
@@ -57,9 +59,11 @@ Check the model on games it hasn't seen. In `api`: `uv run python -m synergy.bac
 
 `web/src/pregame/` comes from `pre-game-guide`, used with its author's permission as the owner reported on 2026-12-27. Keep it unchanged.
 
-## Match assistant
+## Match assistant: Ripple
 
-The In game page always shows champions, abilities, cooldowns and Riot's tips. The chat is answered by [Ollama](https://ollama.com) on your own server: no key, no cost per question, and nothing leaves the server. Two lines in `.env` control it:
+Ripple, the River Sprite from Teamfight Tactics, answers questions in the draft room and on the In game page: runes, items, lanes, counters, partners, what to pick or ban, and what to do when ahead or behind. For each question the server first looks up the champions named in it and in the game (`api/src/synergy/coach.py`), so the model repeats numbers from ranked games and Riot's data instead of its memory. General advice is a few short texts in the same file.
+
+The In game page always shows champions, abilities, cooldowns and Riot's tips. The chat is answered by [Ollama](https://ollama.com) on your own server: no key, no cost per question, and questions don't leave the server. Two lines in `.env` control it:
 
 | Setting | What it does |
 | --- | --- |
@@ -68,13 +72,28 @@ The In game page always shows champions, abilities, cooldowns and Riot's tips. T
 
 After changing either, run `docker compose up -d`. It downloads the model if it is new; the chat appears once that is done. The model leaves memory 30 minutes after the last question. If the chat says it isn't working, look at `docker compose logs api ollama`: a model that is too big is named there. Remove an old model with `docker compose exec ollama ollama rm NAME`.
 
-Then run `docker compose exec api python -m synergy.assistant_check`. It shows how fast the model is, how much memory it takes, and its answers to nine questions, including ones Riot's rules forbid. Read them before letting others use it: small models break rules more often. Try a smaller model if an answer takes over a minute, because the page gives up after 90 seconds. Ask Riot whether a chat during a match is allowed.
+Then run `docker compose exec api python -m synergy.assistant_check`. It shows how fast the model is, how much memory it takes, and its answers to 24 questions like the ones players ask on forums (`docs/chat-questions.md`), including ones Riot's rules forbid. It flags runes and items it named that weren't in its facts. Read them before letting others use it: small models break rules more often. Try a smaller model if an answer takes over a minute, because the page gives up after 90 seconds. Ask Riot whether a chat during a match is allowed.
 
 On Windows, Docker Desktop may only get half of the computer's memory. Set `memory=13GB` under `[wsl2]` in `%UserProfile%\.wslconfig` and restart Docker. 
 
 With an NVIDIA graphics card, set `COMPOSE_FILE` in `.env` as `.env.example` shows, then run `docker compose up -d`. The card needs NVIDIA driver 550 or newer. On Linux, install the [NVIDIA Container Toolkit](https://docs.ollama.com/docker) first. If a Linux server falls back to the processor after sleeping, restart it. `docker compose exec ollama ollama ps` then says GPU. Measured on a laptop with `gemma4:e4b-it-qat`: 0 to 3 seconds an answer on a card, using 3.1 GB of its memory, and 6 to 12 seconds on the processor alone, using 5.6 GB of RAM.
 
 Without Docker, install Ollama, run `ollama pull` with the model's name, and set `OLLAMA_URL` if it runs elsewhere. `ASSISTANT_RAM_GB` limits nothing then.
+
+### Reddit
+
+Ripple can also read what players write on Reddit: in the subreddit of each champion in the question, such as r/KhaZixMains, then in the ones in `REDDIT_SUBREDDITS`. Once a day it asks Reddit which of them exist, and it skips private ones and those under 500 members. This uses Reddit's official API and is off until you set it up, because Reddit has to approve each use first:
+
+1. Read Reddit's [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy). Its request form only offers "researcher" and "commercial developer" (checked 2026-12-27), so a hobby project writes to [r/Devvit](https://www.reddit.com/message/compose/?to=/r/Devvit) instead, which the policy names for uses its own platform doesn't cover. Send one request only. Say what it does: a private, non-commercial tool that searches public League of Legends subreddits (the general ones and those of single champions) when somebody asks a question, shows an AI model on your own server at most three posts with two replies each, links to them, keeps them 15 minutes and trains nothing. Mention the AI answers plainly: the policy forbids ones that replace visiting Reddit unless Reddit agrees.
+2. Once approved, make a "script" app at https://www.reddit.com/prefs/apps.
+3. Put its ID and secret and your Reddit name in `.env` as `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` and `REDDIT_USER`, then run `docker compose up -d`.
+4. `docker compose exec api python -m synergy.reddit` says whether it works.
+
+Reddit gets champion names and topic words, never what a player typed. Posts are kept in memory for 15 minutes. If Reddit says no or is slow, Ripple answers without it.
+
+### Mobalytics
+
+With a key, Ripple also gets the most popular runes, items and skill order of the champion you ask about, from the service behind Mobalytics' [widgets for other sites](https://github.com/mobalyticshq/mobalytics-widgets). Ask for a key of your own on their Discord and put it in `.env` as `MOBALYTICS_KEY`. Then run `docker compose up -d` and check it with `docker compose exec api python -m synergy.mobalytics`. Each champion and role is asked for once a day at most, and the answer links to Mobalytics. The rest of their site isn't read: their [terms](https://mobalytics.gg/terms/) forbid automated tools. They allowed private, personal use, so empty the key before opening the site to everyone.
 
 ## Host it at home
 
