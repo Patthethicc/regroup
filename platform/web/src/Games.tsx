@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { api, type Game, type Games as GamesData, type Group } from './api.ts'
+import { api, type Game, type Games as GamesData, type Goal, type Group } from './api.ts'
 import { Face, Pager, phone, Problem, useAction } from './bits.tsx'
 
 const POLL = 5000
 /** As many games as fit a phone without scrolling: two on a small one, four at most. */
-const PAGE = phone() ? Math.max(2, Math.min(4, Math.floor((window.innerHeight - 500) / 112))) : 8
+const PAGE = phone() ? Math.max(2, Math.min(4, Math.floor((window.innerHeight - 550) / 112))) : 8
 
 const PROBLEMS: Record<string, string> = {
   'no key': 'New games can\'t be found: the server has no Riot key.',
@@ -32,6 +32,7 @@ export function Games({ group, onOpen, onNewest }: { group: Group; onOpen: (page
   if (!data) return load.problem ? <><Problem>{load.problem}</Problem><button onClick={() => load.run()}>Try again</button></> : <p role="status">Loading games…</p>
   const enough = data.confirmed >= data.needed
   return <>
+    {data.games.length > 0 && <div className="record-row"><Record games={data.games} /><GoalCard group={group} onOpen={() => onOpen('trends')} /></div>}
     <div className="pick"><h2 id="games">Flex games</h2>
       {group.role !== 'viewer' && enough && <button disabled={check.busy || data.checking} onClick={() => check.run()}>Check now</button>}</div>
     {check.problem && <Problem>{check.problem}</Problem>}
@@ -46,4 +47,21 @@ export function Games({ group, onOpen, onNewest }: { group: Group; onOpen: (page
     </li>)}</ul>
     <Pager page={page} pages={Math.ceil(data.games.length / PAGE)} onPage={setPage} />
   </>
+}
+
+/** Wins and losses, and the newest games as bars: up for a win, down for a loss. */
+function Record({ games }: { games: Game[] }) {
+  const wins = games.filter((g) => g.won).length, last = games.slice(0, phone() ? 25 : 50).reverse()
+  return <section className="record" aria-label="Record"><p><b>{wins}</b> won</p><p><b className="lost">{games.length - wins}</b> lost</p>
+    <ol aria-label={`The last ${last.length} games: ${last.filter((g) => g.won).length} won`}>{last.map((g) => <li key={g.id} className={g.won ? 'up' : ''} />)}</ol></section>
+}
+
+/** The habit the group works on, with a step for every game. Empty while there is none. */
+function GoalCard({ group, onOpen }: { group: Group; onOpen: () => void }) {
+  const [goal, setGoal] = useState<Goal | null | undefined>()
+  useEffect(() => { api.practice(group.id).then((p) => setGoal(p.goal), () => {}) }, []) // the games matter more
+  if (goal === undefined) return null
+  return <section className="goal" aria-label="Practice goal">{goal ? <><h2>{goal.name}</h2><dl><div><dt>Now</dt><dd>{goal.level ?? 'No games yet'}</dd></div><div><dt>Start</dt><dd>{goal.now}</dd></div><div><dt>Target</dt><dd>{goal.target}</dd></div></dl>
+    <ol aria-label={`${goal.played} of ${goal.of} games played`}>{Array.from({ length: goal.of }, (_, i) => <li key={i} className={i < goal.played ? 'done' : ''} />)}</ol></> : <><h2>Practice goal</h2><p className="soft">Pick one habit and see after 20 games whether it changed.</p></>}
+    <button onClick={onOpen}>{goal ? 'Open goal' : 'Pick a habit'}</button></section>
 }

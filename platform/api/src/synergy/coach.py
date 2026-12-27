@@ -209,6 +209,22 @@ TOGETHER = re.compile(r"synerg|together|combo|duo|pair|partner|with\b|best suppo
 RUNES = re.compile(r"rune|keystone|page|conqueror|electrocute|setup|build")
 ITEMS = re.compile(r"item|build|buy|armou?r|resist|heal|tank|damage|setup")
 HEALS = re.compile(r"\bheal(s|ed|ing)?\b|restor\w+ (\w+ )?health|life ?steal|omnivamp", re.I)
+STARTS = re.compile(
+    r"who('s| is| will| can| should|se)? .*\b(start|engag|initiat|go(es|ing)? in)|"
+    r"\b(starts?|begins?) (the|their|our) (\w+ )?fights?|\binitiat\w+|their engage|"
+    r"\b(our|their) (\w+ )?(team|comp\w*)\b.* fights?|\b(we|they) win .*fights?"
+)
+WHOLE_TEAM = re.compile(
+    r"(this|their|enemy|that|whole|entire) (\w+ )?(team|comp\w*)\b|\bthem all\b"
+)
+MISSING = re.compile(r"\b(we|our) .*(missing|lack\w*|need)|\b(missing|lack\w*|need)\b.* (we|our)\b")
+# Riot's words for abilities that stop somebody from moving, and for closing in.
+HOLDS = re.compile(
+    r"\bstun|\bknock|airborne|\bpulls? (?!back)|\bgrab|\bdrag|\broot|\bsnar|immobiliz|suppress|"
+    r"\bcharm|\btaunt|\bfear|\bterrif|asleep|\bsleep|\bbinds?\b|\bbinding",
+    re.I,
+)
+CLOSES = re.compile(r"\bdash|\bleap|\bcharges (?!up)|\bjump|\blunge|forward|runs down", re.I)
 PICKING = re.compile(r"pick|ban|draft|choose|play (now|next|here)|first|last")
 
 
@@ -407,6 +423,61 @@ class Coach:
             lines.append(f"Their abilities heal: {', '.join(heals)}.")
         return lines
 
+    def holding(self, team: list[str], whose: str) -> list[str]:
+        """Who on a team can hold somebody in place, and with what. That is how fights start."""
+        dive, catch = [], []
+        for c in team:
+            name, tags = self.name(c), self.champions[c]["tags"]
+            spells = [
+                x
+                for x in self.champions[c]["spells"]
+                if HOLDS.search(x["text"].replace(f"knocks {name} back", ""))
+            ]
+            if spells:
+                told = " ".join(f"{x['key']} {x['name']}: {x['text']}" for x in spells)
+                close = {"Tank", "Fighter"} & set(tags) or any(
+                    CLOSES.search(x["text"]) for x in spells
+                )
+                (dive if close else catch).append(f"- {name} ({', '.join(tags)}): {told}")
+        if not dive and not catch:
+            return [f"Nobody on {whose} team has an ability that holds somebody in place."]
+        lines = [f"Who on {whose} team starts fights, by going in and holding somebody:", *dive]
+        if not dive:
+            lines = [f"Nobody on {whose} team goes in to start fights."]
+        if catch:
+            lines += [f"Who on {whose} team catches somebody from a distance instead:", *catch]
+        return lines
+
+    def makeup(self, team: list[str]) -> list[str]:
+        """What our own team already has, so nobody is told to add what is there."""
+        tags = {c: set(self.champions[c]["tags"]) for c in team}
+        front = [self.name(c) for c in team if tags[c] & {"Tank", "Fighter"}]
+        holds = [
+            self.name(c)
+            for c in team
+            if any(HOLDS.search(x["text"]) for x in self.champions[c]["spells"])
+        ]
+        mixes = [m for c in team if (m := self.mix(c))]
+        lines = [
+            f"Our team already has: {', '.join(self.name(c) for c in team)}.",
+            f"In front, tanks and fighters: {', '.join(front) or 'nobody yet'}.",
+            f"Can hold somebody in place: {', '.join(holds) or 'nobody yet'}.",
+        ]
+        gaps = [] if front else ["somebody in front"]
+        if not holds:
+            gaps.append("a way to hold somebody in place")
+        if mixes:
+            physical, magic = (round(100 * sum(m[i] for m in mixes) / len(mixes)) for i in (0, 1))
+            lines.append(f"Our damage so far: about {physical}% physical and {magic}% magic.")
+            gaps += ["magic damage"] if magic < 25 else ["physical damage"] if physical < 25 else []
+        if gaps:
+            lines.append(f"The answer, what is missing: {', '.join(gaps)}. Name nothing else.")
+        else:
+            lines.append("The answer: nothing obvious is missing. Say that, and what is strong.")
+        if len(team) == 5:
+            lines.append("All five are picked. Don't suggest adding or changing a champion.")
+        return lines
+
     def mix(self, c: str) -> list[float]:
         """How much of a champion's damage is physical, magic and true, from 0 to 1."""
         total = [0.0, 0.0, 0.0]
@@ -470,7 +541,12 @@ class Coach:
         lines = [f"Best partners for {who}, best first: {said}."]
         for o, _, _ in rows[:2]:
             spells = self.champions[o]["spells"] if o in self.champions else []
-            told = " ".join(f"{s['name']}: {s['text']}" for s in spells)
+            # A shield or heal for itself got told as one for the partner.
+            told = " ".join(
+                f"{s['name']}: {s['text']}"
+                for s in spells
+                if s["key"] != "Passive" or re.search(r"\ball(y|ies|ied)\b", s["text"], re.I)
+            )
             lines.append(f"What {self.name(o)} brings: {told}")
         return lines
 
@@ -530,8 +606,9 @@ class Coach:
             lines.append(f"{fact['name']}'s abilities: {self.abilities(c)}")
         if side != "mine":
             lines += [f"How to play against {fact['name']}: {t}" for t in fact["tips"][:3]]
-        if side != "foe":
-            lines += [f"How to play {fact['name']}: {t}" for t in fact.get("own_tips", [])[:3]]
+        tips = 1 if WHOLE_TEAM.search(asked) else 3  # then the enemy team matters more
+        if side != "foe" and not wants["runes"]:
+            lines += [f"How to play {fact['name']}: {t}" for t in fact.get("own_tips", [])[:tips]]
         return "\n".join(lines)
 
     def effects(self, asked: str) -> list[str]:
@@ -629,10 +706,24 @@ class Coach:
         general = [f"General advice, {t.lower()}: {GUIDE[t][1]}" for t in topics(question)]
         if ideas and not said and PICKING.search(asked):
             parts, wanted = self.suggested(ideas, seats, list(ours)), []
+        elif not said and STARTS.search(asked):  # about a whole team, not the player's champion
+            our = bool(re.search(r"\b(our|we|us|my)\b", asked))
+            team = [c for c in (ours if our else theirs) if c in self.champions]
+            for who, five in (("Our", ours), ("The enemy", theirs)):
+                if five:
+                    parts.append(f"{who} team: {', '.join(self.name(c) for c in five)}.")
+            parts += self.holding(team, "our" if our else "the enemy") if team else general
+            wanted, general = [], []
         elif not said:  # about the situation, so the advice matters more than the champions
             parts, general = parts + general, []
+        if not said and not tracking and MISSING.search(asked):
+            if team := [c for c in ours if c in self.champions]:
+                parts, general, wanted = self.makeup(team), [], []
         if ITEMS.search(asked) and not tracking:
             parts += self.against([c for c in theirs if c in self.champions])
+        elif WHOLE_TEAM.search(asked) and not RUNES.search(asked) and not tracking:
+            if foes := [c for c in theirs if c in self.champions]:
+                parts += self.holding(foes, "the enemy") + self.against(foes)
         for i, one in enumerate(wanted):
             for two in wanted[i + 1 :] if not tracking else []:
                 friends = None

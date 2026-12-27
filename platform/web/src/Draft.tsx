@@ -1,22 +1,19 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, type China, type DraftPage, type Group, type Member, type SavedDraft, type Team } from './api.ts'
-import { Choice, Dialog, Face, Pager, phone, Problem, tall, useAction, Views } from './bits.tsx'
+import { api, type Banned, type China, type DraftPage, type Group, type Member, type SavedDraft, type Team } from './api.ts'
+import { Breakdown, checksOf, CheckList, listed, pct, PickByPick, Range, signed, useSlow, useSteps, type State } from './advice.tsx'
+import { Choice, Dialog, Face, Pager, phone, Problem, splashOf, tall, useAction, Views } from './bits.tsx'
 import { empty, inSlot, lineup, nextBan, phaseAfter, picksIn, put, ROLES, SEAT_NAMES, seatPlayer, sequence, setEnemySeat, swap, taken, toolsFor, turn, type Board, type Phase, type Seat, type Slot, type Tools } from './board.ts'
 import { CollectingLine } from './Collecting.tsx'
+import { Runes, useHelp, Who } from './plans.tsx'
 import { Chat, Corner } from './Ripple.tsx'
-import type { Estimate, PickAdvice, PickList as PickSource, Slow } from './pregame/advice/types.ts'
+import type { NextPick, PickAdvice, PickList as PickSource, Step } from './pregame/advice/types.ts'
 import { assignEnemyRoles, roleShare } from './pregame/draft/suggest.ts'
 
-const Shot = lazy(() => import('./Shot.tsx'))
-const GameSheet = lazy(() => import('./GameSheet.tsx')), Builds = lazy(() => import('./Builds.tsx'))
+const Shot = lazy(() => import('./Shot.tsx')), GameSheet = lazy(() => import('./GameSheet.tsx'))
 type View = 'live' | 'board' | 'builds' | 'checks'
-const VIEWS: [View, string][] = [['live', 'Draft'], ['board', 'Board'], ['builds', 'Builds'], ['checks', 'Checks']]
+const VIEWS: [View, string][] = [['live', 'Draft'], ['board', 'Board'], ['builds', 'Runes'], ['checks', 'Checks']]
 const SOLID = 10_000 // ranked games. In simulations the model gained about twice as much from here on as at 3,000
-const SHOWN = phone() ? 3 : 8, BANS = phone() ? 4 : 8
-const pct = (x: number) => `${x.toFixed(1)}%`
-const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`
-const whose = (n: string) => (/s$/i.test(n) ? `${n}'` : `${n}'s`)
-const listed = (w: string[]) => (w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w.at(-1)}`)
+const SHOWN = phone() ? 3 : 5, BANS = phone() ? 3 : 5
 
 export default function Draft({ group, members, teams, onBack }: { group: Group; members: Member[]; teams: Team[]; onBack: () => void }) {
   const [page, setPage] = useState<DraftPage | null>(null)
@@ -32,6 +29,12 @@ function restore(key: string, start: Board): Board[] {
   try { const b = JSON.parse(localStorage.getItem(key)!) as Board | null; if (b?.theirs.length === 5 && b.bans.ours.length === 5) return [b] } catch { /* unreadable: start empty */ }
   return [start]
 }
+/** What the match page opens with. */
+export function toLive(group: Group, board: Board, foes: { champion: string; role: Seat }[]) {
+  const ours = ROLES.flatMap((s) => board.ours[s] ?? []), mine = ROLES.find((r) => r === localStorage.getItem(MINE))
+  try { localStorage.setItem(`live:${group.id}`, JSON.stringify({ ours, theirs: foes.map((f) => f.champion), me: (mine && board.ours[mine]) ?? ours[0] ?? null, side: board.side,
+    seats: Object.fromEntries([...ROLES.flatMap((s, i) => (board.ours[s] ? [[board.ours[s], i]] : [])), ...foes.map((f) => [f.champion, ROLES.indexOf(f.role)])]) })) } catch { /* private browsing: the page starts empty */ }
+}
 
 function Room({ group, members, teams, page, refresh, onBack }: { group: Group; members: Member[]; teams: Team[]; page: DraftPage; refresh: () => Promise<void>; onBack: () => void }) {
   const tools = useMemo(() => toolsFor(page, members), [page.tables, page.players, members])
@@ -39,7 +42,7 @@ function Room({ group, members, teams, page, refresh, onBack }: { group: Group; 
   const [boards, setBoards] = useState(() => restore(key, { ...empty(), players: lineup(teams, members, page.players) }))
   const [view, setView] = useState<View>('live')
   const [slot, setSlot] = useState<Slot | null>(null)
-  const [open, setOpen] = useState<'save' | 'saved' | null>(null)
+  const [open, setOpen] = useState<'save' | 'saved' | 'start' | 'checks' | null>(() => { try { return localStorage.getItem(key) ? null : 'start' } catch { return null } })
   const [shot, setShot] = useState(false), [asking, setAsking] = useState(false)
   const board = boards.at(-1)!, [phase, setPhase] = useState<Phase>(() => (picksIn(board) || !nextBan(board) ? 'picks' : 'bans')), set = (b: Board) => {
     setPhase(phaseAfter(board, b, phase))
@@ -47,101 +50,143 @@ function Room({ group, members, teams, page, refresh, onBack }: { group: Group; 
     setBoards([...boards.slice(-40), b]); try { localStorage.setItem(key, JSON.stringify(b)) } catch { /* private browsing */ } }
   const undo = () => { const left = boards.slice(0, -1); setBoards(left); setPhase(phaseAfter(board, left.at(-1)!, nextBan(left.at(-1)!) && !picksIn(left.at(-1)!) ? 'bans' : phase)); try { localStorage.setItem(key, JSON.stringify(left.at(-1))) } catch { /* as above */ } }
   const now = turn(board, tools), patch = tools.model.data?.meta.patch ?? '16.24', state = useMemo(() => tools.state(board), [board, tools])
-  const some = picksIn(board) > 0
+  const some = picksIn(board) > 0, foes = useMemo(() => assignEnemyRoles(state.theirPicks, tools.model), [state, tools])
   const [chat, setChat] = useState(false)
   useEffect(() => { api.live(group.id).then((s) => setChat(s.chat), () => {}) }, []) // without a model the board works as before
   const made = useMemo(() => [...board.order.map((role) => ({ ours: true, champion: board.ours[role]!, role })), ...board.theirs.flatMap((e) => (e ? [{ ours: false, champion: e.champion, role: e.role }] : []))], [board])
-  const steps = useSlow(tools, state, { made }, (a) => (made.length ? a.track(state, made, {}) : []))
+  const steps = useSteps(tools, state, made)
   const chance = steps && !steps.at(-1)?.noData ? steps.at(-1)?.after : null
   const shared = { board, tools, patch, state, china: page.china ?? null }
   const small = phone(), turnTo = (to: Phase) => { setPhase(to); if (to === 'picks' && !some) setAsking(true) }
+  const warned = tools.advisor && some ? checksOf(tools, state).filter((c) => c.state === 'warn').length : 0
   const odds = <p className="chance" role="status">{!tools.advisor ? <>Reading ranked games: {page.collected.toLocaleString()} of {page.needed.toLocaleString()}. Win chances and advice appear after that.</>
     : !some ? 'The win chance starts with the first pick.'
     : steps?.at(-1)?.noData ? 'No win chance: one of these champions is too rare in its role.'
-    : chance ? <><b>{pct(chance.win)}</b> to win, <Range of={chance} />{page.collected < SOLID && <span className="soft">, early</span>}</> : 'Working it out…'}
+    : chance ? <><b>{pct(chance.win)}</b> to win <span className="sure"><Range of={chance} />{page.collected < SOLID && <span className="soft">, early numbers</span>}</span></> : 'Working it out…'}
     {chance && some && !steps?.at(-1)?.noData && <><span className="score" aria-hidden="true"><i style={{ width: `${chance.win}%` }} /><em style={{ left: `${chance.low}%`, right: `${100 - chance.high!}%` }} /></span><b className="lost not-phone" aria-hidden="true">{pct(100 - chance.win)}</b></>}</p>
-  const back = small && <button disabled={boards.length < 2} onClick={undo}>Undo</button> // larger screens have it at the top
-  const where = <Turn {...{ board, patch, now, phase, name: tools.name }} />
+  const nextSlot = phase === 'bans' ? nextBan(board) : null
+  // Who is up: on your turn every open seat could be, on theirs the next empty one.
+  const theirNext = phase === 'picks' && now && !now.ours ? board.theirs.findIndex((e) => !e) : -1
+  const after = (of: (s: Step) => boolean) => { const s = steps?.find((x) => x.kind === 'pick' && of(x)); return s && !s.noData && s.change !== null ? <span className="after"><b className={s.change < 0 ? 'short' : ''}>{signed(s.change)}</b> {pct(s.after.win)}</span> : null }
+  const undoButton = <button disabled={boards.length < 2} onClick={undo}>Undo</button>, bansButton = phase === 'picks' && <button onClick={() => setPhase('bans')}>Back to bans</button>
+  const sheet = <Suspense fallback={<p role="status">Loading…</p>}><GameSheet {...{ group, members, board, patch }} name={tools.name} /></Suspense>
+  const checks = <Checks {...shared} {...{ steps, foes, sheet }} />, start = () => { toLive(group, board, foes); location.hash = 'live' }
+  const flow = phase === 'bans' ? <BanTurn {...shared} {...{ group, set }} onSlot={setSlot} onSkip={() => turnTo('picks')} /> : <PickTurn {...shared} {...{ group, now, set, foes }} drafts={page.drafts} onSlot={setSlot} onStart={start} onSave={group.role === 'viewer' ? undefined : () => setOpen('save')} />
 
-  return <div className="report parts draft" data-view={view}>
+  return <div className={`report parts draft ${phase === 'bans' ? 'banning' : ''}`} data-view={small ? view : undefined}>
     <header><button className="quiet back" onClick={onBack}>All games</button><h1>Draft</h1>
       <p className="soft">For practice{tools.advisor ? `, from ${page.collected.toLocaleString()} ranked games` : ' between games'}{tools.advisor && page.live && page.live !== patch && `. Patch ${page.live} is out, but these numbers are still from ${patch}`}</p><CollectingLine />{chat && <Corner><DraftChat {...{ group, now, phase }} {...shared} /></Corner>}</header>
-    <Views label="Parts of the draft" view={view} views={VIEWS} wide={{ live: 'Live draft', builds: 'Runes and items', checks: 'Your five' }} onView={setView} />
+    {small && <Views label="Parts of the draft" view={view} views={VIEWS} onView={setView} />}
     <section data-part="board" aria-label="Board">
-      <Choice label="Your side" value={board.side} options={[['blue', 'Blue, first pick'], ['red', 'Red, second pick']]} onChange={(side) => set({ ...board, side: side as Board['side'] })} />
-      {!small && odds}
-      {!small && where}
+      <div className="bans">{(['ours', 'theirs'] as const).map((k) => <ol key={k} aria-label={k === 'ours' ? 'Your bans' : 'Their bans'}>{board.bans[k].map((c, i) =>
+        <li key={i}><button className={`ban${nextSlot?.team === 'ban' && nextSlot.ours === (k === 'ours') && nextSlot.i === i ? ' up' : ''}`} aria-label={`${k === 'ours' ? 'Your' : 'Their'} ban ${i + 1}: ${c ? tools.name(c) : 'empty'}`} onClick={() => setSlot({ team: 'ban', ours: k === 'ours', i })}>{c && <Face patch={patch} champion={c} name="" now />}</button></li>)}</ol>)}</div>
+      <div className="mid-row"><button className={`first-pick ${board.side}`} onClick={() => set({ ...board, side: board.side === 'blue' ? 'red' : 'blue' })}><span>{board.side === 'blue' ? 'Blue, you pick first' : 'Red, they pick first'}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" /></svg><span className="hidden">, change sides</span></button>
+        {!small && odds}{!small && <div className="tools-row">{tools.advisor && <button onClick={() => setOpen('checks')}>Team checks{warned > 0 && <span className="num them">{warned}<span className="hidden"> to look at</span></span>}</button>}{bansButton}{undoButton}</div>}</div>
       <div className="sides">
         <ol aria-label="Your team">{ROLES.map((seat) => { const c = board.ours[seat], who = members.find((m) => m.id === board.players[seat])?.name
-          return <li key={seat}><button className="seat" onClick={() => setSlot({ team: 'ours', seat })}>{c && !phone() && <img className="art" src={tall(c)} alt="" />}{c ? <Face patch={patch} champion={c} name="" now /> : <i className="blank" />}<span><b>{c ? tools.name(c) : SEAT_NAMES[seat]}</b><small>{c ? `${SEAT_NAMES[seat]}, ` : ''}{who ?? 'nobody yet'}</small></span></button></li> })}</ol>
-        <ol aria-label="Their team">{board.theirs.map((e, i) => { const at = e && assignEnemyRoles(state.theirPicks, tools.model).find((x) => x.champion === e.champion)
-          return <li key={i}><button className="seat" onClick={() => setSlot({ team: 'theirs', i })}>{e && !phone() && <img className="art" src={tall(e.champion)} alt="" />}{e ? <Face patch={patch} champion={e.champion} name="" theirs now /> : <i className="blank them" />}<span><b>{e ? tools.name(e.champion) : `Enemy ${i + 1}`}</b><small>{at ? `${SEAT_NAMES[at.role]}${at.sure ? '' : '?'}` : 'not picked'}</small></span></button></li> })}</ol>
+          return <li key={seat}><button className={`seat${phase === 'picks' && now?.ours && !c ? ' up' : ''}`} onClick={() => setSlot({ team: 'ours', seat })}>{c && !small && <img className="art" src={tall(c)} alt="" />}{c ? <Face patch={patch} champion={c} name="" now /> : <i className="blank" />}<span><b>{c ? tools.name(c) : SEAT_NAMES[seat]}</b><small>{c ? `${SEAT_NAMES[seat]}, ` : ''}{who ?? 'nobody yet'}</small>{c && after((s) => s.ours && s.id === c)}</span></button></li> })}</ol>
+        <ol aria-label="Their team">{board.theirs.map((e, i) => { const at = e && foes.find((x) => x.champion === e.champion)
+          return <li key={i}><button className={`seat${i === theirNext ? ' up' : ''}`} onClick={() => setSlot({ team: 'theirs', i })}>{e && !small && <img className="art" src={tall(e.champion)} alt="" />}{e ? <Face patch={patch} champion={e.champion} name="" theirs now /> : <i className="blank them" />}<span><b>{e ? tools.name(e.champion) : `Enemy ${i + 1}`}</b><small>{at ? `${SEAT_NAMES[at.role]}${at.sure ? '' : '?'}` : i === theirNext ? 'picking now' : 'not picked'}</small>{e && after((s) => !s.ours && s.id === e.champion)}</span></button></li> })}</ol>
       </div>
-      <div className="bans">{(['ours', 'theirs'] as const).map((k) => <ol key={k} aria-label={k === 'ours' ? 'Your bans' : 'Their bans'}>{board.bans[k].map((c, i) =>
-        <li key={i}><button className="ban" aria-label={`${k === 'ours' ? 'Your' : 'Their'} ban ${i + 1}: ${c ? tools.name(c) : 'empty'}`} onClick={() => setSlot({ team: 'ban', ours: k === 'ours', i })}>{c && <Face patch={patch} champion={c} name="" now />}</button></li>)}</ol>)}</div>
-      <div className="actions"><button disabled={boards.length < 2} onClick={undo}>Undo</button><button disabled={!some && !board.bans.ours.concat(board.bans.theirs).some(Boolean)} onClick={() => set(empty(board))}>Clear</button>
-        <button className="not-phone" onClick={() => setShot(true)}>Screenshot</button>
+      <div className="actions"><button onClick={() => setOpen('start')}>New draft</button>
+        {!small && <button onClick={() => setShot(true)}>Screenshot</button>}
         {group.role !== 'viewer' && <button disabled={!some} onClick={() => setOpen('save')}>Save</button>}<button disabled={!page.drafts.length} onClick={() => setOpen('saved')}>Saved</button></div>
     </section>
     <section data-part="live" aria-labelledby="live"><h2 id="live" className="hidden">Live draft</h2>
-      {small && where}{small && (some || !tools.advisor) && odds}
-      <Choice label="Part of the draft" value={phase} options={[['bans', 'Bans'], ['picks', 'Picks']]} onChange={(p) => turnTo(p as Phase)} />
-      {phase === 'bans' ? <BanTurn {...shared} back={back} set={set} onSlot={setSlot} onSkip={() => turnTo('picks')} /> : <PickTurn {...shared} {...{ now, set, back }} drafts={page.drafts} onSlot={setSlot} />}
+      {small && (some || !tools.advisor) && odds}
+      {flow}
+      {small && <div className="actions">{bansButton}{undoButton}</div>}
     </section>
-    <section data-part="builds" aria-labelledby="builds"><h2 id="builds">Runes and items</h2>{tools.advisor ? <Suspense fallback={<p role="status">Loading…</p>}><Builds {...{ group, board, patch }} enemies={assignEnemyRoles(state.theirPicks, tools.model)} name={tools.name} /></Suspense> : <Waiting />}</section>
-    <section data-part="checks" aria-labelledby="checks"><h2 id="checks">Your five</h2><Checks {...shared} steps={steps} sheet={<Suspense fallback={<p role="status">Loading…</p>}><GameSheet {...{ group, members, board, patch }} name={tools.name} /></Suspense>} /></section>
+    {small && <><section data-part="builds" aria-labelledby="builds"><h2 id="builds">Runes</h2><RunePanel {...shared} {...{ group, foes }} /></section>
+      <section data-part="checks" aria-labelledby="checks"><h2 id="checks">Your five</h2>{checks}</section></>}
     <Suspense fallback={null}>{shot && <Shot {...{ board, tools, patch }} onClose={() => setShot(false)} onAccept={set} />}</Suspense>
-    {asking && !shot && !slot && <Dialog title="Which side are you on?" onClose={() => setAsking(false)}>{(close) => <div className="which-side">{([['blue', 'Blue side', 'You pick first'], ['red', 'Red side', 'They pick first']] as const).map(([side, name, first]) =>
+    {asking && !shot && !slot && open !== 'start' && <Dialog title="Which side are you on?" onClose={() => setAsking(false)}>{(close) => <div className="which-side">{([['blue', 'Blue side', 'You pick first'], ['red', 'Red side', 'They pick first']] as const).map(([side, name, first]) =>
       <button key={side} className={side} onClick={() => { if (side !== board.side) set({ ...board, side }); close() }}><b>{name}</b><small>{first}</small></button>)}</div>}</Dialog>}
     {slot && <SlotForm {...shared} members={members} slot={slot} onClose={() => setSlot(null)} onChange={set} />}
+    {open === 'start' && <Start {...{ board, members, small }} used={some || state.bans.length > 0} onClose={() => setOpen(null)} onStart={(players, how) => { set({ ...empty(board), players }); setPhase(how === 'picks' ? 'picks' : 'bans'); setView('live'); if (how === 'picks') setAsking(true); if (how === 'shot') setShot(true) }} />}
+    {open === 'checks' && <Dialog title="Your five" onClose={() => setOpen(null)}>{(close) => <>{checks}<div className="actions"><button onClick={close}>Close</button></div></>}</Dialog>}
     {open === 'save' && <SaveForm group={group} board={board} tools={tools} onClose={() => setOpen(null)} onSaved={refresh} />}
     {open === 'saved' && <Saved group={group} drafts={page.drafts} onClose={() => setOpen(null)} onOpen={(d) => { set(d.board); setPhase('picks'); setOpen(null) }} onChanged={refresh} />}
   </div>
 }
 
-/** Whose turn it is, and the ten picks in order. */
-function Turn({ board, patch, now, phase, name }: { board: Board; patch: string; now: ReturnType<typeof turn>; phase: Phase; name: Tools['name'] }) {
-  const ban = nextBan(board), at = now ? now.number - 1 : -1
-  return <div className="turn"><span role="status">{phase === 'bans' ? ban?.team === 'ban' ? <>{ban.ours ? 'Your ban' : 'Their ban'} <span className="soft">{ban.i + 1} of 5</span></> : 'All bans are in'
-    : now ? <>{now.ours ? 'Your turn' : 'Their turn'} <span className="soft">pick {now.number} of 10</span></> : 'All ten are in'}</span>
-    <ol className="order" aria-label="Pick order">{sequence(board).map((p, i) => <li key={i} className={p.ours ? 'us' : 'them'} aria-current={phase === 'picks' && i === at ? 'step' : undefined}>
-      {p.champion ? <Face patch={patch} champion={p.champion} name={name(p.champion)} theirs={!p.ours} now /> : <><span aria-hidden="true">{i + 1}</span><span className="hidden">{p.ours ? 'yours' : 'theirs'}</span></>}</li>)}</ol></div>
+/** The first step: who plays which role. Then bans, or straight to the picks. */
+function Start({ board, members, small, used, onClose, onStart }: { board: Board; members: Member[]; small: boolean; used: boolean; onClose: () => void; onStart: (players: Board['players'], how: 'bans' | 'picks' | 'shot') => void }) {
+  const [seats, setSeats] = useState(board)
+  return <Dialog title="Who's playing?" onClose={onClose}>{(close) => { const go = (how: 'bans' | 'picks' | 'shot') => { close(); onStart(seats.players, how) }
+    return <form onSubmit={(e) => { e.preventDefault(); go('bans') }}>
+      <div className="who-plays">{ROLES.map((s) => <label key={s}>{SEAT_NAMES[s]}<select value={seats.players[s] ?? ''} onChange={(e) => setSeats(seatPlayer(seats, s, e.target.value || null))}><option value="">Nobody yet</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>)}</div>
+      {used && <p className="soft">This clears the board. Save the draft first if you want to keep it.</p>}
+      <div className="actions"><button className="main">Start with bans</button><button type="button" onClick={() => go('picks')}>Skip to picks</button>{!small && <button type="button" onClick={() => go('shot')}>Use a screenshot</button>}</div></form> }}</Dialog>
 }
 
+/** The one thing to do now, over the champion it is about. */
+function Answer({ tone = '', art, status, title, about, figure, figureText, actions, others }: { tone?: string; art?: string; status: ReactNode; title: ReactNode; about?: ReactNode; figure?: string; figureText?: string; actions?: ReactNode; others?: ReactNode }) {
+  return <div className={`answer ${tone}${art ? '' : ' plain'}`}>{art && <img className="art" src={splashOf(art)} alt="" key={art} />}
+    <div className="say"><p className="now" role="status">{status}</p><p className="title">{title}</p>{about && <p className="about">{about}</p>}</div>
+    {figure && <p className="figure"><b>{figure}</b><small>{figureText}</small></p>}{actions && <div className="actions">{actions}</div>}{others}</div>
+}
+
+/** The ten picks in order: whose each one is, and what was picked. */
+const Order = ({ board, patch, at, name }: { board: Board; patch: string; at: number; name: Tools['name'] }) =>
+  <ol className="order" aria-label="Pick order">{sequence(board).map((p, i) => <li key={i} className={p.ours ? 'us' : 'them'} aria-current={i === at ? 'step' : undefined}>
+    {p.champion ? <Face patch={patch} champion={p.champion} name={name(p.champion)} theirs={!p.ours} now /> : <><span aria-hidden="true">{i + 1}</span><span className="hidden">{p.ours ? 'yours' : 'theirs'}</span></>}</li>)}</ol>
+
 /** One ban after another: yours with advice, theirs to type in. */
-function BanTurn({ set, back, onSlot, onSkip, ...rest }: Shared & { back: ReactNode; set: (b: Board) => void; onSlot: (s: Slot) => void; onSkip: () => void }) {
-  const { board, tools } = rest, slot = nextBan(board)
-  if (!slot || slot.team !== 'ban') return <><p>All ten bans are in. Press one on the board to change it.</p><div className="actions">{back}</div></>
-  const ban = (c: string) => set(put(board, slot, c)), advice = slot.ours && tools.advisor
-  return <>{advice && <Bans {...rest} onBan={ban} />}
-    {(!advice || !phone()) && <Finder {...rest} slot={slot} label={slot.ours ? 'Ban any champion' : 'What did they ban?'} onChoose={ban} />}
-    <div className="actions">{advice && phone() && <button onClick={() => onSlot(slot)}>Any champion</button>}<button onClick={onSkip}>Go to picks</button>{back}</div></>
+function BanTurn({ group, set, onSlot, onSkip, ...rest }: Shared & { group: Group; set: (b: Board) => void; onSlot: (s: Slot) => void; onSkip: () => void }) {
+  const { board, tools, state } = rest, slot = nextBan(board), skip = <button onClick={onSkip}>Go to picks</button>
+  const advice = useMemo(() => tools.advisor?.overview(state, 'next') ?? null, [state, tools])
+  if (!slot || slot.team !== 'ban') return <><Answer tone="bad" status="All bans are in" title="On to the picks" about="Press a ban on the board to change it." actions={<button className="main" onClick={onSkip}>Go to picks</button>} /></>
+  const ban = (c: string) => set(put(board, slot, c)), best = slot.ours ? advice?.bans[0] : undefined
+  const status = <>{slot.ours ? 'Your ban' : 'Their ban'} <span className="soft">{slot.i + 1} of 5</span></>
+  return <>{best ? <Answer tone="bad" art={best.champion} status={status} title={tools.name(best.champion)} about={best.why} figure={best.points ? `+${best.points.toFixed(2)}` : undefined} figureText="win chance points" actions={<><button className="main" onClick={() => ban(best.champion)}>Ban {tools.name(best.champion)}</button>{skip}</>} />
+      : <Answer tone="bad" status={status} title={slot.ours ? 'Who do you ban?' : 'Enter their ban'} about={slot.ours ? 'Pick any champion below.' : 'Type a name or press a picture. Nothing to enter? Go to the picks.'} actions={skip} />}
+    {slot.ours && advice && <Bans {...rest} {...{ group, advice }} onBan={ban} />}
+    {!(best && phone()) ? <Finder {...rest} slot={slot} label={slot.ours ? 'Ban any champion' : 'What did they ban?'} onChoose={ban} /> : <div className="actions"><button onClick={() => onSlot(slot)}>Any champion</button></div>}</>
 }
 
 /** The picks: on their turn enter what they took, on yours see what fits it best. */
-function PickTurn({ now, set, back, drafts, onSlot, ...rest }: Shared & { back: ReactNode; now: ReturnType<typeof turn>; set: (b: Board) => void; drafts: SavedDraft[]; onSlot: (s: Slot) => void }) {
-  const { board, tools } = rest, open = board.theirs.findIndex((e) => !e), pick = (seat: Seat, c: string) => set(put(board, { team: 'ours', seat }, c))
-  const last = back && <div className="actions">{back}</div>
-  if (!now) return <><p>All ten are in. {phone() ? 'See Builds for runes and items, and Checks for what to watch.' : 'See Runes and items, and Your five for what to watch.'}</p>{last}</>
+function PickTurn({ group, now, set, drafts, foes, onSlot, onStart, onSave, ...rest }: Shared & { group: Group; now: ReturnType<typeof turn>; set: (b: Board) => void; drafts: SavedDraft[]; foes: Foes; onSlot: (s: Slot) => void; onStart: () => void; onSave?: () => void }) {
+  const { board, tools, patch } = rest, open = board.theirs.findIndex((e) => !e), pick = (seat: Seat, c: string) => set(put(board, { team: 'ours', seat }, c)), small = phone()
+  const order = <Order {...{ board, patch }} name={tools.name} at={now ? now.number - 1 : -1} />, panel = !small && <div className="side-panel"><h3>Runes</h3><RunePanel {...rest} {...{ group, foes }} /></div>
+  if (!now) return <><Answer status="All ten are in" title="The draft is in" about="See what to buy, which runes to take and what to watch out for." actions={<><button className="main" onClick={onStart}>Open runes and items</button>{onSave && <button onClick={onSave}>Save</button>}</>} />{order}{!small && <div className="with-side"><div>{tools.advisor && <><h3>Check your five</h3><CheckList {...rest} /></>}</div>{panel}</div>}</>
+  const status = <>{now.ours ? 'Your turn' : 'Their turn'} <span className="soft">pick {now.number} of 10</span></>, seat = ROLES.find((s) => !board.ours[s])!
   // A saved draft can have their five in without a pick order. Then what's left is yours.
-  if (now.ours || open < 0) return tools.advisor ? <Picks {...rest} {...{ back, drafts }} onPick={pick} onSlot={onSlot} /> : <Finder {...rest} slot={{ team: 'ours', seat: ROLES.find((s) => !board.ours[s])! }} label={`Your ${SEAT_NAMES[ROLES.find((s) => !board.ours[s])!].toLowerCase()}`} onChoose={(c) => pick(ROLES.find((s) => !board.ours[s])!, c)} />
-  return <><Finder {...rest} slot={{ team: 'theirs', i: open }} label="What did they pick?" onChoose={(c) => set(put(board, { team: 'theirs', i: open }, c))} />{tools.advisor && <Ahead {...rest} />}{last}</>
+  if (now.ours || open < 0) return tools.advisor ? <Picks {...rest} {...{ group, drafts, status, order, foes }} onPick={pick} onSlot={onSlot} />
+    : <><Answer status={status} title={`Pick your ${SEAT_NAMES[seat].toLowerCase()}`} about="Advice appears once enough ranked games are in." />{order}<Finder {...rest} slot={{ team: 'ours', seat }} label={`Your ${SEAT_NAMES[seat].toLowerCase()}`} onChoose={(c) => pick(seat, c)} /></>
+  return <><Answer tone="bad" status={status} title={`Enter their ${NTH[open]} pick`} about={tools.advisor && <Ahead {...rest} />} />{order}
+    <div className="with-side their"><Finder {...rest} slot={{ team: 'theirs', i: open }} label="What did they pick?" onChoose={(c) => set(put(board, { team: 'theirs', i: open }, c))} />{state(board) && panel}</div></>
+}
+const NTH = ['first', 'second', 'third', 'fourth', 'last'], state = (b: Board) => Object.keys(b.ours).length > 0
+type Foes = ReturnType<typeof assignEnemyRoles>
+
+/** Runes for whoever is in, and for the pick the board suggests. */
+function RunePanel({ group, board, tools, patch, foes, idea }: Shared & { group: Group; foes: Foes; idea?: { seat: Seat; champion: string } | null }) {
+  const { help, problem, again } = useHelp(group), [wanted, setWanted] = useState<Seat | null>(null)
+  const champions = { ...board.ours, ...(idea && !board.ours[idea.seat] ? { [idea.seat]: idea.champion } : {}) }, seats = ROLES.filter((s) => champions[s]), at = wanted && champions[wanted] ? wanted : idea?.seat ?? seats[0]
+  useEffect(() => { setWanted(null) }, [idea?.seat, idea?.champion])
+  if (problem) return <><Problem>{problem}</Problem><button onClick={again}>Try again</button></>
+  if (!help) return <p role="status">Loading…</p>
+  if (!at) return <p>Runes show here once you have a champion.</p>
+  return <>{seats.length > 1 && <Who {...{ seats, at, champions, patch }} name={tools.name} onSeat={setWanted} />}<p className="who-name"><b>{tools.name(champions[at]!)}</b> <span className="soft">{SEAT_NAMES[at].toLowerCase()}{at === idea?.seat && ', if you pick it'}</span></p>
+    <Runes key={at + champions[at]} {...{ help, foes }} champion={champions[at]!} seat={at} name={tools.name} /></>
 }
 
 /** While they pick: what you would take now. It changes with what they choose. */
 function Ahead({ tools, state }: Shared) {
   const best = useSlow(tools, state, 'next', (a) => ({ next: a.overview(state).next }))?.next?.best
-  return <p className="soft">{best ? <>If they take nothing that changes it, your best next pick is <b>{tools.name(best.champion)} {SEAT_NAMES[best.role].toLowerCase()}</b>{best.estimate && `, ${pct(best.estimate.win)}`}.</> : 'Working out your next pick…'}</p>
+  return <>{best ? <>If they take nothing that changes it, your best next pick is <b>{tools.name(best.champion)} {SEAT_NAMES[best.role].toLowerCase()}</b>{best.estimate && `, ${pct(best.estimate.win)}`}.</> : 'Working out your next pick…'}</>
 }
 
 /** Type a name or press a picture. Enter takes the first one. */
 function Finder({ board, tools, patch, slot, label, onChoose }: Shared & { slot: Slot; label: string; onChoose: (c: string) => void }) {
   const [text, setText] = useState(''), field = useRef<HTMLInputElement>(null), key = JSON.stringify(slot), last = useRef(key)
   useEffect(() => { if (last.current === key) return; last.current = key; setText(''); if (!phone()) field.current?.focus({ preventScroll: true }) }, [key]) // ready for the next one
-  const { found, typed } = useFound(board, tools, slot, text)
+  const { found, typed, gone } = useFound(board, tools, slot, text), all = useMemo(() => [...tools.ids].sort((a, b) => tools.name(a).localeCompare(tools.name(b))), [tools])
   return <form className="finder" onSubmit={(e) => { e.preventDefault(); if (typed && found[0]) onChoose(found[0]) }}>
     <label htmlFor="find">{label}</label><input ref={field} id="find" type="search" autoComplete="off" placeholder="Champion" value={text} onChange={(e) => setText(e.target.value)} />
-    <Grid {...{ found, patch, tools }} onChoose={onChoose} /></form>
+    {typed || phone() ? <Grid {...{ found, patch, tools }} onChoose={onChoose} />
+      : <ul className="everyone" aria-label="Champions">{all.map((c) => <li key={c}><button type="button" title={tools.name(c)} disabled={gone.has(c)} onClick={() => onChoose(c)}><Face patch={patch} champion={c} name={tools.name(c)} /></button></li>)}</ul>}</form>
 }
 const Grid = ({ found, patch, tools, onChoose }: { found: string[]; patch: string; tools: Tools; onChoose: (c: string) => void }) => found.length
   ? <ul className="grid" aria-label="Champions">{found.map((c) => <li key={c}><button type="button" onClick={() => onChoose(c)}><Face patch={patch} champion={c} name="" now /><span>{tools.name(c)}</span></button></li>)}</ul> : <p>No free champion with that name.</p>
@@ -150,7 +195,7 @@ const Grid = ({ found, patch, tools, onChoose }: { found: string[]; patch: strin
 function useFound(board: Board, tools: Tools, slot: Slot, text: string) {
   const gone = useMemo(() => taken(board, slot), [board, slot]), seat = slot.team === 'ours' ? slot.seat : null, letters = (x: string) => x.toLowerCase().replace(/[^a-z]/g, ''), typed = letters(text)
   const often = useMemo(() => new Map(tools.ids.map((c) => { const rows = tools.model.data?.byChampion.get(c) ?? []; return [c, seat ? (tools.model.data ? rows.find((r) => r.role === seat)?.games30 ?? 0 : roleShare(tools.model, c, seat)) : rows.reduce((x, r) => x + r.games30, 0)] })), [tools, seat])
-  return { typed, found: tools.ids.filter((c) => !gone.has(c) && (letters(tools.name(c)).includes(typed) || letters(c).includes(typed))).sort((a, b) => +letters(tools.name(b)).startsWith(typed) - +letters(tools.name(a)).startsWith(typed) || often.get(b)! - often.get(a)!).slice(0, 15) }
+  return { typed, gone, found: tools.ids.filter((c) => !gone.has(c) && (letters(tools.name(c)).includes(typed) || letters(c).includes(typed))).sort((a, b) => +letters(tools.name(b)).startsWith(typed) - +letters(tools.name(a)).startsWith(typed) || often.get(b)! - often.get(a)!).slice(0, 15) }
 }
 
 const MINE = 'draft:seat'
@@ -174,49 +219,35 @@ function DraftChat({ group, now, phase, board, tools, state }: Shared & { group:
 }
 
 const Waiting = () => <p>This needs more ranked games first. The board shows how many are in.</p>
-const Range = ({ of }: { of: Estimate }) => <span className="soft">probably {Math.round(of.low!)} to {Math.round(of.high!)}%</span>
-
-/** Plays drafts out a little at a time, so the page keeps answering clicks. Null until it's done. */
-function useSlow<T>(tools: Tools, state: ReturnType<Tools['state']>, what: Slow, read: (a: NonNullable<Tools['advisor']>) => T): T | null {
-  const [done, setDone] = useState<{ key: unknown; value: T } | null>(null), key = JSON.stringify([state, what])
-  useEffect(() => {
-    const a = tools.advisor
-    if (!a) return
-    let timer = 0
-    const work = a.prepare!(state, what)[Symbol.iterator](), some = () => {
-      const until = performance.now() + 12
-      while (performance.now() < until) if (work.next().done) return setDone({ key, value: read(a) })
-      timer = window.setTimeout(some)
-    }
-    timer = window.setTimeout(some)
-    return () => clearTimeout(timer)
-  }, [key, tools])
-  return done?.key === key ? done.value : null
-}
-
-type Shared = { board: Board; tools: Tools; patch: string; state: ReturnType<Tools['state']>; china: China | null }
+type Shared = { board: Board; tools: Tools; patch: string; state: State; china: China | null }
 type List = 'pool' | 'meta' | 'super' | 'saved'
 
-function Picks({ back, drafts, onPick, onSlot, ...shared }: Shared & { back: ReactNode; drafts: SavedDraft[]; onPick: (seat: Seat, champion: string) => void; onSlot: (s: Slot) => void }) {
-  const { board, tools, patch, state, china } = shared, free = ROLES.filter((s) => !board.ours[s])
+function Picks({ group, drafts, status, order, foes, onPick, onSlot, ...shared }: Shared & { group: Group; drafts: SavedDraft[]; status: ReactNode; order: ReactNode; foes: Foes; onPick: (seat: Seat, champion: string) => void; onSlot: (s: Slot) => void }) {
+  const { board, tools, state, china } = shared, free = ROLES.filter((s) => !board.ours[s]), small = phone(), met = state.theirPicks.length > 0
   const [wanted, setWanted] = useState<Seat | null>(null)
-  const [list, setList] = useState<List>('pool')
+  const [list, setList] = useState<List>(small ? 'pool' : 'meta')
   const [detail, setDetail] = useState<PickAdvice | null>(null)
-  const next = useSlow(tools, state, 'next', (a) => ({ best: a.overview(state).next })), best = next?.best
+  const next = useSlow(tools, state, 'next', (a) => ({ best: a.overview(state).next as NextPick | null })), best = next?.best
   // Who should pick first, then next. The best partner for a double turn comes right after.
-  const order = best ? [...new Set([best.best.role, ...(best.second ? [best.second.role] : []), ...best.others.map((o) => o.role), ...free])].filter((s) => free.includes(s)) : free
-  const seat = wanted && free.includes(wanted) ? wanted : best?.best.role ?? null
+  const turns = best ? [...new Set([best.best.role, ...(best.second ? [best.second.role] : []), ...best.others.map((o) => o.role), ...free])].filter((s) => free.includes(s)) : free
+  const seat = wanted && free.includes(wanted) ? wanted : best?.best.role ?? null, first = best?.best
+  const others = best ? [...(best.second ? [best.second] : []), ...best.others].filter((o, i, all) => o.champion !== first!.champion && all.findIndex((x) => x.champion === o.champion) === i).slice(0, 3) : []
+  const lists: [string, string][] = [...(small ? [['pool', 'They play'] as [string, string]] : []), ['meta', 'All'], ...(china ? [['super', 'China'] as [string, string]] : []), ...(drafts.length ? [['saved', 'Saved'] as [string, string]] : [])]
+  const rows = (l: List) => seat && (l === 'saved' ? <FromSaved {...shared} {...{ seat, drafts, onPick }} /> : <PickList key={seat + l} {...shared} {...{ seat, onPick }} list={l} onOpen={setDetail} />)
   return <>
-    <div className="answer">{!next ? <p role="status">Playing out the rest of the draft…</p> : !best ? <p>No numbers for these players yet.</p> : <>
-      <Face patch={patch} champion={best.best.champion} name="" now />
-      <p><b>{tools.name(best.best.champion)}</b> for {state.players[best.best.role].name}{best.best.estimate && <>, <b className="figure">{pct(best.best.estimate.win)}</b></>}<small>{[best.second && `Then ${tools.name(best.second.champion)} for ${state.players[best.second.role].name}.`, best.why, best.best.why].filter(Boolean).slice(0, 2).join(' ') || 'About average here.'}</small></p>
-      <button className="main" onClick={() => onPick(best.best.role, best.best.champion)}>Pick<span className="hidden"> {tools.name(best.best.champion)}</span></button></>}</div>
-    <div className="queue" role="group" aria-label="Who picks, in the best order">{order.map((s, i) => <button key={s} aria-pressed={s === seat} onClick={() => setWanted(s)}><b>{best && <span className="soft">{i + 1} </span>}{SEAT_NAMES[s]}</b><small>{board.players[s] ? state.players[s].name : 'Nobody'}</small></button>)}</div>
-    <Choice label="Champions" value={list} options={[['pool', 'They play'], ['meta', 'All'], ...(china ? [['super', 'China'] as [string, string]] : []), ...(drafts.length ? [['saved', 'Saved'] as [string, string]] : [])]} onChange={(l) => setList(l as List)} />
-    {seat && list === 'saved' && <FromSaved {...{ board, tools, patch, seat, drafts, onPick }} />}
-    {seat && list !== 'saved' && <PickList key={seat + list} {...shared} {...{ seat, list, onPick }} onOpen={setDetail} />}
-    {list === 'super' && china && <SuperCredit china={china} />}
-    <div className="actions">{seat && <button onClick={() => onSlot({ team: 'ours', seat })}>Any champion</button>}{back}</div>
+    {!next ? <Answer status={status} title="Finding your best pick" about="Playing out the rest of the draft…" /> : !first ? <Answer status={status} title="Your pick" about="No numbers for these players yet." />
+      : <Answer art={first.champion} status={status} title={tools.name(first.champion)} about={<><b>{state.players[first.role].name}, {SEAT_NAMES[first.role].toLowerCase()}.</b> {[best!.second && `Then ${tools.name(best!.second.champion)} for ${state.players[best!.second.role].name}.`, best!.why, first.why].filter(Boolean).slice(0, 2).join(' ') || 'About average here.'}</>}
+          figure={first.estimate ? pct(first.estimate.win) : undefined} figureText="to win with it" actions={<button className="main" onClick={() => onPick(first.role, first.champion)}>Pick {tools.name(first.champion)}</button>}
+          others={others.length > 0 && !small && <div className="others"><h3>Or next</h3><ul>{others.map((o) => <li key={o.champion}><button onClick={() => onPick(o.role, o.champion)}><Face patch={shared.patch} champion={o.champion} name="" now /><span><b>{tools.name(o.champion)}</b><small>{SEAT_NAMES[o.role]}, {state.players[o.role].name}</small></span>{o.estimate && <b>{pct(o.estimate.win)}</b>}</button></li>)}</ul></div>} />}
+    {order}
+    <div className="with-side"><div>
+      <div className="queue" role="group" aria-label="Who picks, in the best order">{turns.map((s, i) => <button key={s} aria-pressed={s === seat} onClick={() => setWanted(s)}><b>{best && <span className="soft">{i + 1} </span>}{SEAT_NAMES[s]}</b><small>{board.players[s] ? state.players[s].name : 'Nobody'}</small></button>)}</div>
+      {small ? <><Choice label="Champions" value={list} options={lists} onChange={(l) => setList(l as List)} />{rows(list)}</>
+        : <div className="two-lists"><section aria-labelledby="from-ours"><h3 id="from-ours">{seat && board.players[seat] ? `What ${state.players[seat].name} plays` : 'What they play'}</h3>{rows('pool')}</section>
+          <section aria-labelledby="from-all"><div className="list-head"><h3 id="from-all">{list === 'super' ? 'Super server' : list === 'saved' ? 'Your saved drafts' : met ? 'Best into their picks' : 'Best of all'}</h3>{lists.length > 1 && <Choice label="Champions" value={list} options={lists} onChange={(l) => setList(l as List)} />}</div>{rows(list)}</section></div>}
+      {list === 'super' && china && <SuperCredit china={china} />}
+      {seat && (small ? <div className="actions"><button onClick={() => onSlot({ team: 'ours', seat })}>Any champion</button></div> : <Finder {...shared} slot={{ team: 'ours', seat }} label={`Any champion for ${SEAT_NAMES[seat].toLowerCase()}`} onChoose={(c) => onPick(seat, c)} />)}
+    </div>{!small && <div className="side-panel"><h3>Runes</h3><RunePanel {...shared} {...{ group, foes }} idea={first ? { seat: first.role, champion: first.champion } : null} /></div>}</div>
     {detail && <PickDetail pick={detail} {...shared} onClose={() => setDetail(null)} onPick={() => { onPick(detail.role, detail.champion); setDetail(null) }} />}
   </>
 }
@@ -241,7 +272,7 @@ function PickList({ board, tools, patch, state, china, seat, list, onOpen, onPic
   const met = state.theirPicks.length > 0
   return <ul className="rows picks">{found.map((p) => { const x = intoThem(p), there = list === 'super' ? best.find((r) => r.champion === p.champion) : undefined
     return <li key={p.champion}><button className="hit" onClick={() => onPick(p.role, p.champion)}><Face patch={patch} champion={p.champion} name="" /><span><b>{tools.name(p.champion)}</b><small>{there ? `Wins ${there.win.toFixed(1)}% there, in ${there.picked.toFixed(0)}% of games.` : [inChina(china, state, tools, p.champion, seat), p.why].filter(Boolean).join(' ') || 'About average here.'}</small></span>
-      <span className="figures"><b>{p.estimate ? pct(p.estimate.win) : 'No data'}</b>{met && p.estimate && <small className={x < -0.05 ? 'short' : ''}>{signed(x)} into them</small>}</span></button><button className="why" onClick={() => onOpen(p)}>Why<span className="hidden"> {tools.name(p.champion)}</span></button></li> })}</ul>
+      <span className="figures"><b>{p.estimate ? pct(p.estimate.win) : 'No data'}</b>{met && p.estimate && Math.abs(x) >= 0.1 && <small className={x < -0.05 ? 'short' : ''}>{signed(x)} into them</small>}</span></button><button className="why" onClick={() => onOpen(p)}>Why<span className="hidden"> {tools.name(p.champion)}</span></button></li> })}</ul>
 }
 
 /** What your saved drafts have in this role. The ones closest to what you've picked so far come first. */
@@ -265,32 +296,29 @@ function PickDetail({ pick, tools, state, china, onClose, onPick }: Shared & { p
     <div className="actions"><button className="main" onClick={onPick}>Pick</button><button onClick={close}>Close</button></div></>}</Dialog>
 }
 
-function Bans({ board, tools, patch, state, china, onBan }: Shared & { onBan: (c: string) => void }) {
-  const [list, setList] = useState('us')
-  const advice = useMemo(() => tools.advisor!.overview(state, 'next'), [state, tools]), full = !nextBan(board)
-  const often = useMemo(() => { const gone = taken(board, { team: 'ban', ours: true, i: -1 }), seen = new Set<string>(); return [...(china?.rows ?? [])].sort((a, b) => b.banned - a.banned || b.picked - a.picked).filter((r) => !gone.has(r.champion) && !seen.has(r.champion) && seen.add(r.champion)).slice(0, BANS) }, [china, board])
-  const row = (c: string, text: string) => <li key={c + text}><span className="with-face"><Face patch={patch} champion={c} name="" /><span><b>{tools.name(c)}</b><br /><span className="tag">{text}</span></span></span><button disabled={full} onClick={() => onBan(c)}>Ban<span className="hidden"> {tools.name(c)}</span></button></li>
-  return <><Choice label="Which bans" value={list} options={[['us', 'For you'], ['each', 'Players'], ['patch', 'Patch'], ...(china ? [['super', 'China'] as [string, string]] : [])]} onChange={setList} />
-    <ul className="rows bans-list">{list === 'super' ? often.map((r) => row(r.champion, `${SEAT_NAMES[r.role]}, banned in ${r.banned.toFixed(0)}% of games, wins ${r.win.toFixed(1)}%`))
-      : list === 'us' ? advice.bans.slice(0, BANS).map((b) => row(b.champion, b.why))
-      : list === 'patch' ? advice.meta!.slice(0, BANS).map((b) => row(b.champion, `${SEAT_NAMES[b.role]}, wins ${b.win}%, in ${b.seen}% of games`))
-      : advice.poolBans!.map((p) => row(p.bans[0]!.champion, `Hardest for ${whose(state.players[p.role].name)} ${tools.name(p.bans[0]!.against)}`))}</ul>
-    {list === 'each' && !advice.poolBans!.length && <p>This needs players with games in their seats.</p>}{list === 'super' && china && <SuperCredit china={china} />}</>
+type BanAdvice = ReturnType<NonNullable<Tools['advisor']>['overview']>
+function Bans({ group, board, tools, patch, state, china, advice, onBan }: Shared & { group: Group; advice: BanAdvice; onBan: (c: string) => void }) {
+  const [list, setList] = useState('us'), [banned, setBanned] = useState<Banned | null>(null)
+  useEffect(() => { api.banned(group.id).then(setBanned, () => {}) }, []) // the rest works without it
+  const free = useMemo(() => { const gone = taken(board, { team: 'ban', ours: true, i: -1 }), seen = new Set<string>(); return (c: string) => !gone.has(c) && !seen.has(c) && !!seen.add(c) }, [china, board, banned])
+  const often = useMemo(() => [...(china?.rows ?? [])].sort((a, b) => b.banned - a.banned || b.picked - a.picked).filter((r) => free(r.champion)).slice(0, BANS), [free])
+  const gone = taken(board, { team: 'ban', ours: true, i: -1 }), most = (rows: [string, number][] | undefined, of = 100) => (rows ?? []).filter(([c]) => !gone.has(c)).slice(0, 5).map(([c, n]): [string, string] => [c, `${Math.round((100 * n) / of)}%`])
+  const row = (c: string, text: string, points?: number | null) => <li key={c + text}><span className="with-face"><Face patch={patch} champion={c} name="" /><span><b>{tools.name(c)}</b><br /><span className="tag">{text}</span></span></span>{points ? <b className="points">+{points.toFixed(2)}</b> : null}<button onClick={() => onBan(c)}>Ban<span className="hidden"> {tools.name(c)}</span></button></li>
+  const us = advice.bans.slice(phone() ? 1 : 0, (phone() ? 1 : 0) + BANS).map((b) => row(b.champion, b.why, b.points)), now = advice.meta!.slice(0, BANS).map((b) => row(b.champion, `${SEAT_NAMES[b.role]}, wins ${b.win}%, in ${b.seen}% of games`))
+  const each = advice.poolBans!.map((p) => <li key={p.role}><h4>{state.players[p.role].name}</h4>{p.bans.map((b) => <button key={b.champion} onClick={() => onBan(b.champion)}><Face patch={patch} champion={b.champion} name="" /><span><span className="hidden">Ban </span><b>{tools.name(b.champion)}</b><small>hard for {tools.name(b.against)}</small></span></button>)}</li>)
+  const strips = ([['Ranked bans most', most(banned?.ranked)], ['The super server bans most', often.map((r) => [r.champion, `${Math.round(r.banned)}%`])], ['You ban most', most(banned?.ours, banned?.games)]] as [string, [string, string][]][]).filter(([, x]) => x.length)
+    .map(([title, rows]) => <section key={title} aria-label={title}><h3>{title}</h3><ul className="most">{rows.map(([c, n]) => <li key={c}><button onClick={() => onBan(c)}><Face patch={patch} champion={c} name="" /><span className="hidden">Ban {tools.name(c)}, </span>{n}</button></li>)}</ul></section>)
+  const none = <p>This needs players with games in their seats.</p>, credit = china && often.length > 0 && <SuperCredit china={china} />
+  if (phone()) return <><Choice label="Which bans" value={list} options={[['us', 'For you'], ['each', 'Players'], ['patch', 'Patch'], ['most', 'Often']]} onChange={setList} />
+    {list === 'us' ? <ul className="rows bans-list">{us}</ul> : list === 'patch' ? <ul className="rows bans-list">{now}</ul> : list === 'each' ? each.length ? <ul className="each">{each}</ul> : none : strips.length ? <>{strips}{credit}</> : <p>No bans counted yet.</p>}</>
+  return <div className="ban-board"><section aria-labelledby="ban-us"><h3 id="ban-us">Best for your team</h3><ul className="rows bans-list">{us}</ul></section><section aria-labelledby="ban-now"><h3 id="ban-now">Strong this patch</h3><ul className="rows bans-list">{now}</ul></section>
+    {strips.length > 0 && <div className="strips">{strips}{credit}</div>}<section className="wide" aria-labelledby="ban-each"><h3 id="ban-each">For your champions</h3>{each.length ? <ul className="each">{each}</ul> : none}</section></div>
 }
 
-const STATE = { warn: 'Look at this', ok: 'Fine', open: 'Too early' }
-function Checks({ sheet, ...rest }: Parameters<typeof Counted>[0] & { sheet: ReactNode }) {
-  const [show, setShow] = useState(rest.tools.advisor ? 'checks' : 'sheet')
-  return <><Choice label="Show" value={show} options={[['checks', 'Checks'], ['steps', 'Pick by pick'], ['sheet', 'Game sheet']]} onChange={setShow} />
-    {show === 'sheet' ? sheet : rest.tools.advisor ? <Counted {...rest} show={show} /> : <Waiting />}</>
-}
-
-function Counted({ tools, state, steps, show }: Shared & { steps: ReturnType<NonNullable<Tools['advisor']>['track']> | null; show?: string }) {
-  const checks = useMemo(() => tools.advisor!.checks!(state).sort((a, b) => +(b.state === 'warn') - +(a.state === 'warn') || +(a.state === 'open') - +(b.state === 'open')), [state, tools])
-  const [at, setAt] = useState(0), size = phone() ? 6 : 11, first = Math.min(at, Math.max(0, Math.ceil((steps?.length ?? 0) / size) - 1))
-  return <>{show === 'checks' ? <ul className="rows">{checks.map((c, i) => <li key={i}><span>{c.text}{c.fix.length > 0 && <><br /><span className="tag">{listed(c.fix.slice(0, 3).map(tools.name))} would fix it</span></>}</span><span className={`tag${c.state === 'warn' ? ' short' : ''}`}>{STATE[c.state]}{c.points ? `, ${signed(c.points)}` : ''}</span></li>)}</ul>
-      : !steps?.length ? <p>Each pick's effect on your win chance shows here.</p>
-      : <><table className="compare"><thead><tr><th scope="col">Choice</th><th scope="col">Points</th><th scope="col">Chance</th></tr></thead><tbody>{steps.slice(first * size, (first + 1) * size).map((s, i) => <tr key={i}><th scope="row">{s.kind === 'side' ? `You are ${s.id}` : `${s.ours ? 'You' : 'They'} picked ${tools.name(s.id)}`}</th><td>{s.change === null ? 'No data' : signed(s.change)}</td><td>{s.noData ? 'No data' : pct(s.after.win)}</td></tr>)}</tbody></table><Pager page={first} pages={Math.ceil(steps.length / size)} onPage={setAt} /></>}</>
+function Checks({ sheet, steps, foes, ...rest }: Shared & { steps: Step[] | null; foes: Foes; sheet: ReactNode }) {
+  const { tools } = rest, [show, setShow] = useState(tools.advisor ? 'checks' : 'sheet')
+  return <><Choice label="Show" value={show} options={[['checks', 'Checks'], ['parts', 'Roles'], ['steps', 'Pick by pick'], ['sheet', 'Game sheet']]} onChange={setShow} />
+    {show === 'sheet' ? sheet : !tools.advisor ? <Waiting /> : show === 'checks' ? <CheckList {...rest} /> : show === 'steps' ? <PickByPick {...{ tools, steps }} /> : steps?.length && !steps.at(-1)!.noData ? <Breakdown {...{ tools, steps, foes }} /> : <p>Each role's share of the win chance shows here.</p>}</>
 }
 
 function SlotForm({ board, tools, patch, members, slot, onClose, onChange }: Shared & { members: Member[]; slot: Slot; onClose: () => void; onChange: (b: Board) => void }) {

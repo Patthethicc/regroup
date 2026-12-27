@@ -207,3 +207,34 @@ def test_items_answer_the_whole_enemy_team(coached, monkeypatch):
 def test_health_is_not_healing():
     assert not coach.HEALS.search("Damage based on the target's missing Health.")
     assert coach.HEALS.search("Heals herself.") and coach.HEALS.search("gains Life Steal")
+
+
+def test_questions_about_a_whole_team_get_that_team(coached):
+    game = {"ours": ["Ahri", "Chogath"], "theirs": ["Zed", "Malphite"], "me": "Ahri"}
+    said = coached.look_up("Who starts their fights?", **game)
+    assert "from a distance instead:\n- Malphite (Mage)" in said
+    assert "- Zed" not in said and "## Ahri" not in said  # never about your own champion
+    said = coached.look_up("How does our team win fights?", **game)
+    assert "Our team: Ahri, Cho'Gath." in said and "The enemy team: Zed, Malphite." in said
+    assert "Nobody on our team" in coached.look_up("Who should start our fights?", **game)
+    said = coached.look_up("How do I play Ahri into this team?", **game)
+    assert "Malphite (Mage): Q Spell: Knocks enemies up." in said and "## Ahri" in said
+    assert "holding somebody" not in coached.look_up("Which runes for Ahri here?", **game)
+
+
+def test_what_our_team_misses_starts_from_what_it_has(coached):
+    said = coached.look_up("What is our team missing?", ours=["Ahri", "Malphite"], me="Ahri")
+    assert "Our team already has: Ahri, Malphite." in said and "## Ahri" not in said
+    assert "tanks and fighters: nobody yet" in said and "hold somebody in place: Malphite" in said
+    assert "what is missing: somebody in front" in said and "All five" not in said
+    five = ["Ahri", "Malphite", "Zed", "Chogath", "Nunu"]
+    assert "All five are picked" in coached.look_up("what do we need?", ours=five, me="Ahri")
+
+
+def test_a_partners_own_shield_is_not_offered(coached, monkeypatch):
+    own = {"key": "Passive", "name": "Barrier", "text": "Shields itself.", "cooldown": None}
+    ally = own | {"name": "Gift", "text": "Shields an ally."}
+    for c in FACTS["champions"].values():
+        monkeypatch.setitem(c, "spells", [own, ally, *c["spells"]])
+    said = "\n".join(coached.partners("MissFortune", 3))
+    assert "Gift: Shields an ally." in said and "Barrier" not in said

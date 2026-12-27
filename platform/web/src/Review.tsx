@@ -1,97 +1,96 @@
-import { useEffect, useState } from 'react'
-import { api, type Group, type PlayerReview, type Review as ReviewData, type Swing } from './api.ts'
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, type Game, type Group, type PlayerReview, type Review as ReviewData, type Swing } from './api.ts'
 import { Notes } from './Notes.tsx'
 import { ReviewPaper, usePaper } from './paper.tsx'
-import { ART, Banner, Choice, Face, Pager, phone, Problem, ProLines, splashOf, useAction, Views } from './bits.tsx'
+import { ART, Choice, Face, Pager, phone, Problem, ProLines, splashOf, tall, useAction, Views } from './bits.tsx'
 
-type Part = 'summary' | 'map' | 'players' | 'fix' | 'notes'
-const PARTS: [Part, string][] = [['summary', 'Summary'], ['map', 'Map'], ['players', 'Players'], ['fix', 'To fix'], ['notes', 'Notes']]
+type Part = 'summary' | 'map' | 'players' | 'team' | 'notes'
+const PARTS: [Part, string][] = [['summary', 'Moments'], ['map', 'Watch'], ['players', 'Players'], ['team', 'Team'], ['notes', 'Notes']]
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const POSITION = { top: 'top', jungle: 'jungle', mid: 'mid', bot: 'bot', support: 'support' }
+const POSITION = { top: 'Top', jungle: 'Jungle', mid: 'Mid', bot: 'Bot', support: 'Support' }
 
-/** One game. Phones show one part at a time; larger screens show all of it. */
+/** One game, told in order: how it went, the moments that decided it, then the players and the team. */
 export function Review({ group, game, onBack }: { group: Group; game: string; onBack: () => void }) {
-  const [data, setData] = useState<ReviewData | null>(null)
+  const [data, setData] = useState<ReviewData | null>(null), [games, setGames] = useState<Game[]>([])
   const load = useAction(async () => setData(await api.review(group.id, game)))
-  useEffect(() => { void load.run() }, [])
+  useEffect(() => { void load.run(); api.games(group.id).then((g) => setGames(g.games.filter((x) => x.reviewed)), () => {}) }, [])
+  const at = games.findIndex((g) => g.id === game), step = (to: Game | undefined, name: string) => <button disabled={!to} onClick={() => { location.hash = to!.id }}>{name}</button>
   return <div className="report">
     <button className="quiet back" onClick={onBack}>All games</button>
-    {data ? <Loaded data={data} group={group} /> : load.problem ? <div><Problem>{load.problem}</Problem><button onClick={() => load.run()}>Try again</button></div> : <p role="status">Loading the review…</p>}
+    {data ? <Loaded data={data} group={group} steps={at >= 0 && games.length > 1 && <>{step(games[at + 1], 'Previous game')}{step(games[at - 1], 'Next game')}</>} /> : load.problem ? <div><Problem>{load.problem}</Problem><button onClick={() => load.run()}>Try again</button></div> : <p role="status">Loading the review…</p>}
   </div>
 }
 
-/** Without a group it is a shared copy: no notes. */
-export function Loaded({ data, group }: { data: ReviewData; group?: Group }) {
-  const [printing, print] = usePaper()
+/** Phones show one part at a time; larger screens show all of it. Without a group it is a shared copy: no notes. */
+export function Loaded({ data, group, steps }: { data: ReviewData; group?: Group; steps?: ReactNode }) {
+  const [printing, print] = usePaper(), small = phone()
   const [part, setPart] = useState<Part>('summary')
   const [swing, setSwing] = useState(data.watch ?? 0)
   const [minute, setMinute] = useState(data.swings[data.watch ?? 0]?.snap ?? 0)
   const [who, setWho] = useState(Math.max(0, data.players.findIndex((p) => p.member)))
-  const choose = (i: number) => { setSwing(i); setMinute(data.swings[i]!.snap) }
-  const show = (to: Part) => { setPart(to); window.scrollTo?.(0, 0) }
-  const watch = data.watch === null ? null : data.swings[data.watch]!
-  const player = data.players[who]!
+  const [side, setSide] = useState('pro'), [team, setTeam] = useState('score')
+  const show = (to: Part) => { setPart(to); if (small) window.scrollTo?.(0, 0); else document.querySelector(`[data-part=${to}]`)?.scrollIntoView?.({ behavior: matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
+  const play = (s: Swing) => { setMinute(Math.max(0, s.from)); show('map') }
+  const player = data.players[who]!, first = data.swings[small ? swing : data.watch ?? 0]
   const star = [...data.players].sort((a, b) => +!!b.member - +!!a.member || b.kills - a.kills)[0]!.champion
+  const from = /^(\w+) (from|in) (.+)$/.exec(data.headline)
+  const numbers = <Numbers key={who} player={player} only={small ? side : undefined} />, advice = <Advice key={`a${who}`} player={player} />
 
-  return <>{printing && <ReviewPaper data={data} group={group?.name ?? 'Shared review'} />}<div className="parts" data-view={part}>
-    <Banner art={phone() ? undefined : splashOf(star)}>
-      <h1>{data.headline}</h1>
-      <p className="soft">{new Date(data.played_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, {clock(data.seconds)}, patch {data.patch}</p>
-    </Banner>
-    <Views label="Parts of the review" view={part} views={PARTS.filter(([name]) => group || name !== 'notes')} wide={{ summary: 'What happened', players: 'Players', notes: 'Notes' }} onView={show} />
-    <section data-part="summary" aria-label="Summary">
-      <div className="lineups">
-        <ul aria-label="Your team">{data.players.map((p) => <li key={p.position}><Face patch={data.patch} champion={p.champion} name={p.champion_name} /></li>)}</ul>
-        <ul aria-label="Opponents">{data.opponents.map((p) => <li key={p.position}><Face patch={data.patch} champion={p.champion} name={p.champion_name} theirs /></li>)}</ul>
-      </div>
-      <h2>Win chance</h2>
-      <Chart data={data} />
-      {watch && <p className="first">Watch {clock(watch.at)} first: {watch.title.charAt(0).toLowerCase() + watch.title.slice(1)}. <button className="text" onClick={() => { choose(data.watch!); show('map') }}>See it on the map</button></p>}
-      <table className="compare"><thead><tr><th scope="col"><span className="hidden">What</span></th><th scope="col">You</th><th scope="col">Them</th></tr></thead>
-        <tbody>{[...data.score, ...data.habits].map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td>{r.us}</td><td>{r.them}</td></tr>)}</tbody></table>
-    </section>
-    <section data-part="map" aria-label="Turning points">
-      {data.swings.length > 0 && <ol className="swings" aria-label="Turning points">{data.swings.map((s, i) => <li key={i}><button aria-pressed={i === swing} onClick={() => choose(i)}>
-        <span className={`num ${s.good ? '' : 'them'}`}>{i + 1}</span>{' '}<span className="swing-title">{s.title}</span>{' '}<b>{change(s)}</b><span className="hidden">, at {clock(s.at)}</span></button></li>)}</ol>}
-      <Replay data={data} minute={minute} setMinute={setMinute} />
-      {data.swings[swing] && <div className="story"><h2>{clock(data.swings[swing].at)} {data.swings[swing].title}</h2>
-        <p>{data.swings[swing].story} {data.swings[swing].pro} Win chance went from {data.swings[swing].before}% to {data.swings[swing].after}%.</p></div>}
-    </section>
-    <section data-part="players" aria-labelledby="r-players">
-      <h2 id="r-players" className="not-phone">Players</h2>
-      <Pick data={data} who={who} setWho={setWho} />
-      <p className="kda"><b className="not-phone">{player.member ?? 'Someone else'}, </b>{player.champion_name}: {player.kills} kills, {player.deaths} deaths, {player.assists} assists{player.gold15 !== null && !phone() && `, ${Math.abs(player.gold15).toLocaleString()} gold ${player.gold15 < 0 ? 'behind' : 'ahead of'} their lane at 15`}</p>
-      <Numbers key={who} player={player} />
-    </section>
-    <section data-part="fix" aria-labelledby="r-fix">
-      <h2 id="r-fix" className="not-phone">To fix</h2>
-      <div className="only-phone"><Pick data={data} who={who} setWho={setWho} /></div>
-      <Advice key={who} player={player} />
-      <details><summary>Objectives and lane swap</summary>
-        <ul className="plain">{data.firsts.map((f) => <li key={f.label}>{f.label}: {f.us ? 'yours' : 'theirs'}. Pro teams that get it win {f.pro}%.</li>)}</ul><p>{data.swap}</p></details>
-    </section>
+  return <>{printing && <ReviewPaper data={data} group={group?.name ?? 'Shared review'} />}<div className="parts game" data-view={small ? part : undefined}>
+    <header className={`told ${data.won ? 'up' : 'down'}`}>{!small && <img className="art" src={splashOf(star)} alt="" />}
+      {steps && <div className="actions not-phone">{steps}</div>}
+      <h1>{from ? <><span>{from[1]}</span>{' '}<span>{from[2]}</span>{' '}<b>{from[3]}</b></> : data.headline}</h1>
+      <dl className="game-facts"><div><dt>Date</dt><dd>{new Date(data.played_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</dd></div><div><dt>Length</dt><dd>{clock(data.seconds)}</dd></div>
+        {data.score.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.us.toLocaleString()} to {r.them.toLocaleString()}</dd></div>)}
+        <div className="not-phone"><dt>Patch</dt><dd>{data.patch}</dd></div><div className="against"><dt>Against</dt><dd>{data.opponents.map((p) => <Face key={p.position} patch={data.patch} champion={p.champion} name={p.champion_name} theirs now />)}</dd></div></dl></header>
+    {small && <Views label="Parts of the review" view={part} views={PARTS.filter(([name]) => group || name !== 'notes')} onView={show} />}
+    <section data-part="summary" className="wide" aria-labelledby="r-chance"><div className="chart-head"><h2 id="r-chance">{data.won ? 'How you won' : 'How you lost'}</h2><p className="soft">Your chance of winning, minute by minute</p></div>
+      <Chart data={data} wide={!small} /></section>
+    {first && <section data-part="summary" className="wide watch-first" aria-labelledby="r-first"><h2 id="r-first">{small ? 'Moments' : 'Watch this first'}</h2>
+      {small && <ol className="swings" aria-label="Moments">{data.swings.map((s, i) => <li key={i}><button aria-pressed={i === swing} onClick={() => setSwing(i)}><span className={`num ${s.good ? '' : 'them'}`}>{i + 1}</span>{' '}<b>{change(s)}</b><span className="hidden">, {s.title} at {clock(s.at)}</span></button></li>)}</ol>}
+      <Moment data={data} swing={first} number={data.swings.indexOf(first) + 1} onPlay={() => play(first)} /></section>}
+    {!small && data.swings.length > 1 && <section data-part="summary" className="wide bare" aria-labelledby="r-others"><h2 id="r-others">The other big swings</h2>
+      <div className="moments">{data.swings.map((s, i) => s !== first && <Moment key={i} data={data} swing={s} number={i + 1} onPlay={() => play(s)} />)}</div></section>}
+    <section data-part="map" className="wide" aria-labelledby="r-map"><h2 id="r-map">Watch the game</h2><Replay data={data} minute={minute} setMinute={setMinute} /></section>
+    <section data-part="players" className="wide bare" aria-labelledby="r-players"><h2 id="r-players" className="not-phone">Players</h2>
+      <ol className="lineup-strip">{data.players.map((p, i) => <li key={p.position}><button className="card5" aria-pressed={i === who} onClick={() => setWho(i)}><img src={tall(p.champion)} alt="" loading="lazy" /><small>{POSITION[p.position]}</small><b>{p.member ?? 'Other'}</b><small>{p.champion_name}{p.gold15 !== null && !small && `, ${p.gold15 < 0 ? '−' : '+'}${Math.abs(p.gold15).toLocaleString()} gold at 15`}</small></button></li>)}</ol>
+      <div className="player-report"><div><h3 className="big-name">{player.member ?? 'Someone else'}</h3><p className="kda">{player.champion_name}, {POSITION[player.position].toLowerCase()}, <b>{player.kills} / {player.deaths} / {player.assists}</b><span className="hidden"> kills, deaths and assists</span></p>
+        {small && <Choice label="Show" value={side} onChange={setSide} options={[...compares(player), ['fix', 'Practise']]} />}
+        {(!small || side === 'fix') && advice}</div>{(!small || side !== 'fix') && <div>{numbers}</div>}</div></section>
+    <section data-part="team" aria-labelledby="r-team"><h2 id="r-team">The team</h2>
+      {small && <Choice label="Show" value={team} onChange={setTeam} options={[['score', 'Numbers'], ['firsts', 'Firsts'], ['draft', 'Draft']]} />}
+      {(!small || team === 'score') && <table className="compare"><thead><tr><th scope="col"><span className="hidden">What</span></th><th scope="col">You</th><th scope="col">Them</th></tr></thead>
+        <tbody>{[...data.score, ...data.habits].map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td>{r.us}</td><td>{r.them}</td></tr>)}</tbody></table>}
+      {(!small || team === 'firsts') && data.firsts.length > 0 && <><h3>Who got there first</h3><table className="compare"><thead><tr><th scope="col"><span className="hidden">What</span></th><th scope="col">Who</th><th scope="col">Pros win after it</th></tr></thead>
+        <tbody>{data.firsts.map((f) => <tr key={f.label}><th scope="row">{f.label}</th><td className={f.us ? 'won' : 'lost'}>{f.us ? 'You' : 'Them'}</td><td>{f.pro}%</td></tr>)}</tbody></table></>}</section>
+    {(!small || team === 'draft') && <section data-part="team" aria-labelledby="r-draft"><h2 id="r-draft">The draft</h2>
+      <table className="compare the-draft"><thead><tr><th scope="col">Role</th><th scope="col">You</th><th scope="col">Them</th></tr></thead><tbody>{data.players.map((p) => { const foe = data.opponents.find((o) => o.position === p.position)
+        return <tr key={p.position}><th scope="row">{POSITION[p.position]}</th><td><span className="with-face"><Face patch={data.patch} champion={p.champion} name="" />{p.champion_name}</span></td><td>{foe && <span className="with-face"><Face patch={data.patch} champion={foe.champion} name="" theirs />{foe.champion_name}</span>}</td></tr> })}</tbody></table>
+      <h3>Lane swap</h3><p>{data.swap}</p></section>}
     {group && <Notes group={group} data={data} minute={minute} onMinute={(m) => { setMinute(m); show('map') }} onPaper={print} />}
   </div></>
 }
 
+/** One swing: where everybody was, what happened and what it did to the chance. */
+const Moment = ({ data, swing: s, number, onPlay }: { data: ReviewData; swing: Swing; number: number; onPlay: () => void }) => <article className="moment">
+  <Places data={data} minute={s.snap} from={s.from * 60} to={Math.max(s.snap, s.to) * 60} still={`Where everyone was around ${clock(s.at)}`} />
+  <div><p className="when"><span className={`num ${s.good ? '' : 'them'}`}>{number}</span> <b>{clock(s.at)}</b></p><h3>{s.title}</h3><p>{s.story} {s.pro}</p>
+    <p className={s.good ? 'won' : 'lost'}><b>Win chance {s.before}% to {s.after}%</b></p><button onClick={onPlay}>Play it<span className="hidden">: {s.title} at {clock(s.at)}</span></button></div></article>
+
 export const change = (s: Swing) => `${s.after > s.before ? '+' : '−'}${Math.abs(s.after - s.before)}`
 
-const Pick = ({ data, who, setWho }: { data: ReviewData; who: number; setWho: (i: number) => void }) =>
-  <div className="faces" role="group" aria-label="Player">{data.players.map((p, i) => <button key={p.position} aria-pressed={i === who} onClick={() => setWho(i)}>
-    <Face patch={data.patch} champion={p.champion} name="" /><span>{p.member ?? 'Other'}</span><span className="hidden">, {POSITION[p.position]}</span></button>)}</div>
-
-export const Stats = ({ player }: { player: Pick<PlayerReview, 'stats'> }) => {
+export const Stats = ({ player }: { player: { stats: PlayerReview['stats'] } }) => {
   const usual = player.stats.some((s) => s.usual)
   return <table className="compare"><thead><tr><th scope="col"><span className="hidden">What</span></th><th scope="col">You</th>{usual && <th scope="col">Usual</th>}<th scope="col">Pro</th></tr></thead>
     <tbody>{player.stats.map((s) => <tr key={s.label}><th scope="row">{s.label}</th><td>{s.shade < 0 ? <b className="short">{s.you}<span className="hidden"> (short of a pro)</span></b> : s.you}</td>{usual && <td>{s.usual}</td>}<td>{s.pro}</td></tr>)}</tbody></table>
 }
 
 /** Beside pros, beside ranked players in the same role, and what they built. */
-function Numbers({ player }: { player: PlayerReview }) {
-  const [show, setShow] = useState('pro'), { ranked = [], items = [], usual_items: missing = [] } = player
-  const options: [string, string][] = [['pro', 'Pros'], ...(ranked.length ? [['ranked', 'Ranked'] as [string, string]] : []), ...(items.length ? [['items', 'Items'] as [string, string]] : [])]
+const compares = ({ ranked = [], items = [] }: PlayerReview): [string, string][] => [['pro', 'Pros'], ...(ranked.length ? [['ranked', 'Ranked'] as [string, string]] : []), ...(items.length ? [['items', 'Items'] as [string, string]] : [])]
+function Numbers({ player, only }: { player: PlayerReview; only?: string }) {
+  const [chosen, setShow] = useState('pro'), options = compares(player), show = options.some(([k]) => k === only) ? only! : only ? 'pro' : chosen, { ranked = [], items = [], usual_items: missing = [] } = player
   return <>
-    {options.length > 1 && <Choice label="Compare with" value={show} options={options} onChange={setShow} />}
+    {!only && options.length > 1 && <Choice label="Compare with" value={show} options={options} onChange={setShow} />}
     {show === 'pro' && <ProLines stats={player.stats} />}
     {show === 'ranked' && <><table className="compare"><thead><tr><th scope="col"><span className="hidden">What</span></th><th scope="col">You</th><th scope="col">Middle</th><th scope="col">Better than</th></tr></thead>
       <tbody>{ranked.map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td>{r.you}</td><td>{r.usual}</td><td>{r.better === null ? '' : `${r.better}%`}</td></tr>)}</tbody></table>
@@ -106,7 +105,6 @@ function Advice({ player }: { player: PlayerReview }) {
   if (!player.member) return <p>There is no advice for people outside the group.</p>
   const work = phone() ? player.work.slice(page, page + 1) : player.work
   return <>
-  <p className="who-name"><b>{player.member}</b>, {player.champion_name}</p>
   {player.tilt && <p>Died {player.tilt.worst} times in a row without a kill or assist, from {player.tilt.from} to {player.tilt.to}.</p>}
   {player.work.length === 0 && <p>Nothing stands out in this game.</p>}
   <ul className="work">{work.map((w) => <li key={w.title}><b>{w.title}</b><p>{w.text}</p><p>Try: {w.tip.charAt(0).toLowerCase() + w.tip.slice(1)}</p></li>)}</ul>
@@ -115,9 +113,10 @@ function Advice({ player }: { player: PlayerReview }) {
   </>
 }
 
-const W = 340, H = 150, LEFT = 32, TOP = 14, BOTTOM = 20
-/** Win chance by minute. The coloured stretches are the turning points, numbered as on the map. */
-export function Chart({ data }: { data: ReviewData }) {
+const LEFT = 32, TOP = 14, BOTTOM = 20
+/** Win chance by minute. The coloured stretches are the swings, numbered as they are below it. */
+export function Chart({ data, wide }: { data: ReviewData; wide?: boolean }) {
+  const W = wide ? 1000 : 340, H = wide ? 210 : 150
   const [at, setAt] = useState<number | null>(null)
   const last = data.chance.length - 1
   const x = (m: number) => LEFT + (m * (W - LEFT - 6)) / last, y = (v: number) => TOP + ((100 - v) * (H - TOP - BOTTOM)) / 100
@@ -132,7 +131,7 @@ export function Chart({ data }: { data: ReviewData }) {
     const box = e.currentTarget.getBoundingClientRect()
     setAt(Math.max(0, Math.min(last, Math.round((((e.clientX - box.left) / box.width) * W - LEFT) * last / (W - LEFT - 6)))))
   }
-  return <div className="chart">
+  return <div className={`chart${wide ? ' wide-chart' : ''}`}>
     <svg viewBox={`0 0 ${W} ${H}`} role="img" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}
       aria-label={`Win chance by minute. ${data.swings.map((s, i) => `${i + 1}: ${s.title} at ${clock(s.at)}, from ${s.before}% to ${s.after}%`).join('. ')}.`}>
       {[100, 50, 0].map((v) => <g key={v}><line x1={LEFT} x2={W - 6} y1={y(v)} y2={y(v)} className="rule" /><text x={LEFT - 5} y={y(v) + 4} textAnchor="end">{v}%</text></g>)}
@@ -146,20 +145,25 @@ export function Chart({ data }: { data: ReviewData }) {
   </div>
 }
 
-/** Where everybody was. Riot saves positions once a minute, so nothing in between is shown. */
+/** Everybody on the map at one minute, and who died between two seconds. Riot saves positions once a minute. */
+function Places({ data, minute, from, to, still }: { data: ReviewData; minute: number; from: number; to: number; still?: string }) {
+  const now = data.replay.at[minute] ?? [], faces = [...data.players, ...data.opponents], deaths = data.replay.kills.filter((k) => k[0] > from && k[0] <= to && k[3] !== null)
+  const marks = <>{faces.map((f, i) => now[2 * i] == null ? null :
+    <li key={i} style={{ left: `${now[2 * i]! / 10}%`, top: `${now[2 * i + 1]! / 10}%` }}><Face patch={data.patch} champion={f.champion} name={still ? '' : `${f.champion_name}${i < 5 ? '' : ', opponent'}`} theirs={i > 4} /></li>)}
+    {deaths.map((k, i) => <li key={`d${i}`} className={`death ${k[2] < 5 ? '' : 'them'}`} style={{ left: `${k[3]! / 10}%`, top: `${k[4]! / 10}%` }}>
+      <svg viewBox="0 0 12 12" {...(still ? { 'aria-hidden': true } : { role: 'img', 'aria-label': `${faces[k[2]]!.champion_name} died at ${clock(k[0])}` })}><path d="M2 2l8 8M10 2l-8 8" /></svg></li>)}</>
+  return <div className={`map replay${still ? ' still' : ''}`} {...(still ? { role: 'img', 'aria-label': still } : {})}><img src={ART.map} alt="" width={512} height={512} />{still ? <ul aria-hidden="true">{marks}</ul> : <ul aria-label={`Positions at minute ${minute}`}>{marks}</ul>}</div>
+}
+
+const FRAME = 800 // milliseconds a minute of the game takes
+/** The whole game, a minute at a time. */
 function Replay({ data, minute, setMinute }: { data: ReviewData; minute: number; setMinute: (m: number) => void }) {
-  const last = data.replay.at.length - 1, now = data.replay.at[minute] ?? []
-  const during = (t: number) => t > (minute - 1) * 60 && t <= minute * 60
-  const faces = [...data.players, ...data.opponents]
-  const deaths = data.replay.kills.filter((k) => during(k[0]) && k[3] !== null)
-  const took = data.replay.took.filter((t) => during(t[0]))
-  return <div>
-    <div className="map replay"><img src={ART.map} alt="" width={512} height={512} />
-      <ul aria-label={`Positions at minute ${minute}`}>{faces.map((f, i) => now[2 * i] == null ? null :
-        <li key={i} style={{ left: `${now[2 * i]! / 10}%`, top: `${now[2 * i + 1]! / 10}%` }}><Face patch={data.patch} champion={f.champion} name={`${f.champion_name}${i < 5 ? '' : ', opponent'}`} theirs={i > 4} /></li>)}
-        {deaths.map((k, i) => <li key={`d${i}`} className={`death ${k[2] < 5 ? '' : 'them'}`} style={{ left: `${k[3]! / 10}%`, top: `${k[4]! / 10}%` }}>
-          <svg viewBox="0 0 12 12" role="img" aria-label={`${faces[k[2]]!.champion_name} died at ${clock(k[0])}`}><path d="M2 2l8 8M10 2l-8 8" /></svg></li>)}</ul></div>
-    <label className="scrub"><span>Minute {minute}</span><input type="range" min={0} max={last} value={minute} onChange={(e) => setMinute(+e.target.value)} /></label>
-    <p className="soft took">{took.length ? took.map((t) => `${t[1] ? 'You' : 'They'} took ${t[2]} at ${clock(t[0])}`).join('. ') + '.' : 'Round: your team. Square: opponents. X: a death in the minute before.'}</p>
-  </div>
+  const last = data.replay.at.length - 1, [playing, setPlaying] = useState(false), swing = data.swings.find((s) => minute >= s.from && minute <= Math.max(s.to, s.snap))
+  useEffect(() => { if (!playing) return; if (minute >= last) return setPlaying(false); const t = setTimeout(() => setMinute(minute + 1), FRAME); return () => clearTimeout(t) }, [playing, minute])
+  const took = data.replay.took.filter((t) => t[0] > (minute - 1) * 60 && t[0] <= minute * 60), chance = data.chance[Math.min(minute, data.chance.length - 1)]!
+  return <div className="film"><Places data={data} minute={minute} from={(minute - 1) * 60} to={minute * 60} />
+    <div><p className="film-clock" aria-hidden="true">{minute}:00</p><p className="film-chance"><b className={chance >= 50 ? 'won' : 'lost'}>{Math.round(chance)}%</b> to win</p>
+      <div className="scrub"><button onClick={() => { if (!playing && minute >= last) setMinute(0); setPlaying(!playing) }}>{playing ? 'Pause' : 'Play'}</button><label><span>Minute {minute}</span><input type="range" min={0} max={last} value={minute} onChange={(e) => { setPlaying(false); setMinute(+e.target.value) }} /></label></div>
+      <p className="took">{took.map((t) => `${t[1] ? 'You' : 'They'} took ${t[2]} at ${clock(t[0])}.`).join(' ')}{swing && <> {swing.title} at {clock(swing.at)}.</>}</p>
+      <p className="soft">Round: your team. Square: opponents. X: a death in the minute before. Riot saves places once a minute.</p></div></div>
 }

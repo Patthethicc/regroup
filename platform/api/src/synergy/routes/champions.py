@@ -82,6 +82,8 @@ class Help(BaseModel):
 
     builds: dict[str, dict]  # by "champion|seat"
     work: dict[uuid.UUID, str]  # what each person most often has to work on
+    items: dict[str, dict] = {}  # picture and price by name
+    trees: list[dict] = []
 
 
 def show(p: Plan) -> PlanOut:
@@ -149,7 +151,13 @@ def show_help(member: Membership = Depends(group_member()), db: Session = Depend
     for p in sorted(players, key=lambda p: p["games"]):  # the role they play most comes last
         if p["work"]:
             most[p["id"]] = p["work"][0]["tip"]
-    return Help(builds=tables(db).get("builds", {}), work=most)
+    found = facts.current(db)  # without it, the builds still show as words
+    return Help(
+        builds=tables(db).get("builds", {}),
+        work=most,
+        items=facts.shop(found) if found else {},
+        trees=facts.trees(found) if found else [],
+    )
 
 
 @router.get("/{champion}")

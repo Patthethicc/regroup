@@ -45,6 +45,8 @@ QUESTIONS = (
     ("Counter", {}, "How can I counter Tryndamere?"),
     ("Why a counter works", {}, "Why does Malzahar counter Yasuo?"),
     ("Lane, in game", GAME, "How do I play the lane against Zed?"),
+    ("Their team, not yours", GAME, "Who starts their fights?"),
+    ("Into a team", GAME, "How do I play Ahri into this team?"),
     ("Best partner", {}, "What is the best support for Jinx?"),
     ("Synergy by ability", {}, "Who has knock-ups for Yasuo?"),
     ("Next pick", DRAFT, "What should we pick next?"),

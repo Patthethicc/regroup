@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
@@ -233,11 +233,14 @@ test('a game opens its review, and back returns to the games', async () => {
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: /^Review: lost/ }))
   expect(await screen.findByRole('heading', { name: 'Lost from 73%' })).toBeTruthy()
-  expect(screen.getByText(/Watch 2:10 first: lost Baron/)).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Watch this first' }).textContent).toContain('2:10')
   expect(screen.getByRole('list', { name: 'Positions at minute 2' })).toBeTruthy()
   expect(screen.getByLabelText('Ornn died at 1:55')).toBeTruthy()
-  await userEvent.click(screen.getByRole('button', { name: /1 Took dragon \+23\s?, at 0:30/ }))
-  expect(screen.getByRole('list', { name: 'Positions at minute 1' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Play it: Took dragon at 0:30' }))
+  expect(screen.getByRole('list', { name: 'Positions at minute 0' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Play' }))
+  expect(await screen.findByRole('list', { name: 'Positions at minute 1' }, { timeout: 2000 })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
   await userEvent.click(screen.getByRole('button', { name: 'All games' }))
   expect(await screen.findByRole('region', { name: 'Flex games' })).toBeTruthy()
 })
@@ -248,7 +251,7 @@ test('advice is for people in the group only', async () => {
   location.hash = 'SG2_1'
   render(<App />)
   expect(await screen.findByText('Farm more in lane')).toBeTruthy()
-  await userEvent.click(screen.getAllByRole('button', { name: /^Other/ })[0]!)
+  await userEvent.click(screen.getAllByRole('button', { name: /Other\s*Vi/ })[0]!)
   expect(screen.getByText('There is no advice for people outside the group.')).toBeTruthy()
 })
 
@@ -329,16 +332,15 @@ test('the live draft goes from bans to side to picks, and answers what they pick
   expect(screen.getByText('Your turn').textContent).toBe('Your turn pick 2 of 10')
   expect(await screen.findByText(/to win/, {}, { timeout: 4000 })).toBeTruthy()
   await userEvent.click(await screen.findByRole('button', { name: /Top\s*Ana/, pressed: true }))
-  const garen = await screen.findByRole('button', { name: /^Garen/ }, { timeout: 4000 })
+  const plays = within(await screen.findByRole('region', { name: 'What Ana plays' })), garen = await plays.findByRole('button', { name: /^Garen/ }, { timeout: 4000 })
   expect(garen.textContent).toContain('Wins 56% into Jax in China.')
   expect(garen.textContent).toMatch(/\+\d\.\d into them/)
-  await userEvent.click(screen.getByRole('button', { name: /^Why\s*Garen/ }))
+  await userEvent.click(plays.getByRole('button', { name: /^Why\s*Garen/ }))
   expect(screen.getByText(/Ana won 5 of 9/)).toBeTruthy()
   await userEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
   await userEvent.click(screen.getByRole('button', { name: 'China' }))
-  expect((await screen.findByRole('button', { name: /^Shen/ }, { timeout: 4000 })).textContent).toContain('Wins 53.4% there, in 6% of games.')
-  await userEvent.click(screen.getByRole('button', { name: 'They play' }))
-  await userEvent.click(await screen.findByRole('button', { name: /^Garen/ }, { timeout: 4000 }))
+  expect((await screen.findAllByRole('button', { name: /^Shen/ }, { timeout: 4000 })).map((b) => b.textContent).join()).toContain('Wins 53.4% there, in 6% of games.')
+  await userEvent.click(within(screen.getByRole('region', { name: 'What Ana plays' })).getByRole('button', { name: /^Garen/ }))
   expect(await screen.findByRole('button', { name: /^Garen\s*Top, Ana/ })).toBeTruthy()
   expect(screen.getByText('Your turn').textContent).toBe('Your turn pick 3 of 10') // red picks twice in a row
 }, 20000)
@@ -347,9 +349,11 @@ test('bans can come from the super server, and can be skipped', async () => {
   answers['/api/groups/1/drafts'] = [200, { ...DRAFTS, collected: 5000, tables: madeUpTables(), china: CHINA }]
   history.replaceState(null, '', '/#draft')
   render(<App />)
+  await userEvent.selectOptions(await screen.findByLabelText('Top'), 'Kai') // who's playing comes first
+  await userEvent.click(screen.getByRole('button', { name: 'Start with bans' }))
+  expect(screen.getByRole('button', { name: /^Top\s*Kai/ })).toBeTruthy()
   expect((await screen.findByText('Your ban')).textContent).toBe('Your ban 1 of 5')
-  await userEvent.click(screen.getByRole('button', { name: 'China' }))
-  await userEvent.click(screen.getByRole('button', { name: /^Ban\s*Fiora/ }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'The super server bans most' })).getByRole('button', { name: /Fiora/ }))
   expect(screen.getByRole('button', { name: 'Your ban 1: Fiora' })).toBeTruthy()
   expect(screen.getByText('Your ban').textContent).toBe('Your ban 2 of 5')
   await userEvent.click(screen.getByRole('button', { name: 'Go to picks' }))
@@ -573,18 +577,27 @@ test('each player has a page with numbers, form, champions and games', async () 
   expect(await screen.findByRole('heading', { name: 'Lost from 73%' })).toBeTruthy()
 })
 
-test('runes and items follow the enemies on the board', async () => {
-  const { default: Builds } = await import('./Builds.tsx')
-  const usual = { games: 100, runes: [['Electrocute', 80]] as [string, number][], items: [['Ludens', 60]] as [string, number][] }
-  answers['/api/groups/1/champions/help'] = [200, { work: {}, builds: {
+test('a finished draft opens its runes and items, and the plan follows what you press', async () => {
+  const usual = { games: 100, runes: [['Electrocute', 80]], items: [['Ludens', 60], ['Hourglass', 30], ['Rabadon', 20]] }
+  answers['/api/groups/1/drafts'] = [200, DRAFTS]
+  answers['/api/groups/1/live'] = [200, LIVE]
+  answers['POST /api/groups/1/live/sheet'] = [200, SHEET]
+  answers['/api/groups/1/champions/help'] = [200, { work: {}, items: { Ludens: { picture: 'https://x.test/l.png', gold: 2750 } }, trees: [], builds: {
     'Ahri|2': { ...usual, paged: 40, pages: [[['Electrocute', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 30]], into: { Zed: ['Aery', 40, 15, 25] }, versus: { magic: [["Banshee's", 30, 12]], physical: [] } },
     'Zed|2': { ...usual, magic: 60 }, 'Lux|4': { ...usual, magic: 90 }, 'Teemo|0': { ...usual, magic: 80 } } }]
-  const board = { ...empty(), ours: { mid: 'Ahri' } }
-  const enemies = [{ champion: 'Zed', role: 'mid' as const, sure: true }, { champion: 'Lux', role: 'support' as const, sure: true }, { champion: 'Teemo', role: 'top' as const, sure: true }]
-  render(<Builds group={{ id: '1' } as never} board={board} enemies={enemies} patch="16.24" name={(c) => c} />)
+  const theirs = [['Zed', 'mid'], ['Lux', 'support'], ['Teemo', 'top'], ['Jinx', 'adc'], ['Vi', 'jungle']].map(([champion, role]) => ({ champion, role }))
+  localStorage.setItem('draft:1', JSON.stringify({ ...empty(), ours: { mid: 'Ahri', top: 'Ornn', jungle: 'Sejuani', adc: 'Ashe', support: 'Leona' }, order: ['mid', 'top', 'jungle', 'adc', 'support'], theirs, bans: { ours: BANS, theirs: BANS } }))
+  localStorage.setItem('draft:seat', 'mid')
+  history.replaceState(null, '', '/#draft')
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Open runes and items' }))
+  expect((await screen.findByRole('button', { name: /Mid.*Ahri/, pressed: true }))).toBeTruthy()
   expect((await screen.findByText(/Into Zed/)).textContent).toBe("Into Zed, 40% take Aery. It's usually 15%.")
   expect(screen.getByText(/of pages/).textContent).toBe('75% of pages')
   expect(screen.getByText(/mostly magic/).textContent).toContain("Banshee's (30%, usually 12%)")
+  await userEvent.click(screen.getByRole('button', { name: /^Hourglass/ }))
+  await userEvent.click(screen.getByRole('button', { name: /^Ludens/ }))
+  expect(screen.getByText(/Hourglass, then Ludens/).textContent).toContain('2,750 gold')
 })
 
 test('the draft has a chat that knows the board, and shows lists and bold words', async () => {
@@ -594,6 +607,9 @@ test('the draft has a chat that knows the board, and shows lists and bold words'
   HTMLDialogElement.prototype.show ??= function (this: HTMLDialogElement) { this.open = true }
   history.replaceState(null, '', '/#draft')
   render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Skip to picks' }))
+  await userEvent.click(screen.getByRole('button', { name: /^Blue side/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Back to bans' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Ask Ripple' }))
   await userEvent.selectOptions(screen.getByLabelText('I play'), 'mid')
   await userEvent.click(screen.getByRole('button', { name: 'Who should we ban, and why?' }))

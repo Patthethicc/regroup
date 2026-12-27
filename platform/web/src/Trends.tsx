@@ -140,19 +140,17 @@ export function Pros({ twin, patch, who }: { twin?: Twin | null; patch: string; 
 function Sessions({ group, data, onOpen, onPaper }: { group: Group; data: TrendsData; onOpen: (game: string) => void; onPaper: () => void }) {
   const [view, setView] = useState('recaps')
   const [page, setPage] = useState(0)
-  const s = data.sessions![page]!
+  const size = phone() ? 1 : 6
   return <section data-part="sessions" aria-labelledby="t-sessions">
     <h2 id="t-sessions">Sessions and practice</h2>
     <Choice label="Show" value={view} onChange={setView} options={[['recaps', 'Recaps'], ['goal', 'Practice goal']]} />
-    {view === 'goal' ? <Practice group={group} /> : <><h3>{new Date(s.when).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}: {s.wins} of {s.games.length} won</h3>
-    <ul className="plain">
-      {s.habits.map((h) => <li key={h.label}>{h.label}: a problem in {h.count} games</li>)}
-      {s.players.map((p) => <li key={p.member + p.title}>{p.member}: {p.title.charAt(0).toLowerCase() + p.title.slice(1)}, in {p.count} games</li>)}
-      {s.better.map((b) => <li key={b.label}>Better than usual. {b.label}: {b.now}, usually {b.usual}</li>)}
-      {!s.habits.length && !s.players.length && !s.better.length && <li>Nothing repeated across these games.</li>}</ul>
-    <h3>Watch these</h3>
-    <ul className="rows">{s.watch.map((w) => <li key={w.id + w.swing}><div><b>{w.title}</b><br /><span className="soft">{w.at}, from {w.before}% to {w.after}%</span></div><button onClick={() => onOpen(w.id)}>Review<span className="hidden">: {w.title}</span></button></li>)}</ul>
-    <Pager page={page} pages={data.sessions!.length} onPage={setPage} />
+    {view === 'goal' ? <Practice group={group} /> : <><div className="sessions">{data.sessions!.slice(page * size, (page + 1) * size).map((s) => <article key={s.when}>
+      <h3>{s.wins} won, {s.games.length - s.wins} lost</h3><p className="soft">{new Date(s.when).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      {s.better.length > 0 && <><h4>Better than usual</h4><ul className="plain">{s.better.map((b) => <li key={b.label}>{b.label}: {b.now}, usually {b.usual}</li>)}</ul></>}
+      <h4>To practise</h4><ul className="plain">{s.habits.map((h) => <li key={h.label}>{h.label}: a problem in {h.count} games</li>)}{s.players.map((p) => <li key={p.member + p.title}>{p.member}: {p.title.charAt(0).toLowerCase() + p.title.slice(1)}, in {p.count} games</li>)}
+        {!s.habits.length && !s.players.length && <li>Nothing repeated across these games.</li>}</ul>
+      <h4>Watch again</h4><ul className="rows">{s.watch.map((w) => <li key={w.id + w.swing}><div><b>{w.title}</b><br /><span className="soft">{w.at}, {w.before}% to {w.after}%</span></div><button onClick={() => onOpen(w.id)}>Review<span className="hidden">: {w.title}</span></button></li>)}</ul></article>)}</div>
+    <Pager page={page} pages={Math.ceil(data.sessions!.length / size)} onPage={setPage} />
     <button className="link" onClick={onPaper}>Save trends as PDF</button></>}
   </section>
 }

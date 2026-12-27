@@ -152,7 +152,7 @@ export interface Share { id: string; match_id: string; names: boolean; author: s
 export interface Recaps { on: boolean; channel: string | null; problem: string | null }
 export interface LiveStart { patch: string; chat: boolean; champions: [id: string, name: string][] }
 /** Seats are 0 to 4, by champion. */
-export interface LiveTeams { ours: string[]; theirs: string[]; me: string | null; seats?: Record<string, number>; draft?: LiveBoard }
+export interface LiveTeams { ours: string[]; theirs: string[]; me: string | null; seats?: Record<string, number>; draft?: LiveBoard; side?: 'blue' | 'red' | null }
 export interface LiveBoard { side: 'blue' | 'red'; turn: 'our ban' | 'their ban' | 'our pick' | 'their pick' | 'done'; bans: string[]; ideas: { champion: string; seat: number; win: number }[]; ban_ideas: string[]; seat: number | null }
 export interface Sheet { champion: string; name: string; tags: string[]; abilities: { key: string; name: string; text: string; cooldown: string | null }[]; tips: string[]; damage: [physical: number, magic: number, other: number] | null; build: { seat: number; games: number; runes: [string, number][]; items: [string, number][] } | null }
 export interface Plan { champion: string; seat: number; text: string; author: string | null; changed_at: string }
@@ -165,7 +165,10 @@ export interface Banned { ranked: [champion: string, percent: number][]; ours: [
 /** Builds are by "champion|seat", and what to work on by member ID. */
 /** What people change for the enemies. Tables made before this have none of it. */
 type Tuned = { magic?: number; pages?: [string[], number][]; paged?: number; into?: Record<string, [string, number, number, number]>; versus?: Record<'magic' | 'physical', [string, number, number][]> }
-export interface GameHelp { builds: Record<string, Omit<Build, 'seat'> & Tuned>; work: Record<string, string> }
+export type SeatBuild = Omit<Build, 'seat'> & Tuned
+export interface Drawn { name: string; picture: string | null }
+export interface RuneTree extends Drawn { rows: Drawn[][] }
+export interface GameHelp { builds: Record<string, SeatBuild>; work: Record<string, string>; items?: Record<string, { picture: string; gold: number }>; trees?: RuneTree[] }
 export interface Said { role: 'user' | 'assistant'; content: string }
 export interface PlayedChampion { champion: string; role: 'top' | 'jungle' | 'mid' | 'adc' | 'support'; games: number; wins: number; last: string }
 export interface SavedDraft { id: string; name: string; author: string | null; created_at: string; can_delete: boolean; board: Board }

@@ -17,7 +17,7 @@ from synergy.models import GameFacts, now
 log = logging.getLogger(__name__)
 SITE = "https://ddragon.leagueoflegends.com"
 FRESH = timedelta(hours=12)
-SHAPE = 3  # one more whenever shrink keeps something new, so the same patch is read again
+SHAPE = 4  # one more whenever shrink keeps something new, so the same patch is read again
 FINISHED = 2000  # gold. Cheaper items without an upgrade are starting items and such
 transport: httpx.BaseTransport | None = None  # tests put a pretend site here
 
@@ -72,10 +72,37 @@ def pictured(text: str, facts: dict) -> dict[str, str]:
     text, out = text.replace("’", "'"), {}
     for name, path in facts.get("pictures", {}).items():
         if name in text and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text):
-            # Rune pictures are the only ones that don't belong to a patch.
-            at = "" if path.startswith("img/perk-images") else f"{facts['version']}/"
-            out[name] = f"{SITE}/cdn/{at}{path}"
+            out[name] = address(path, facts["version"])
     return out
+
+
+def address(path: str, version: str) -> str:
+    """Rune pictures are the only ones that don't belong to a patch."""
+    at = "" if path.startswith("img/perk-images") else f"{version}/"
+    return f"{SITE}/cdn/{at}{path}"
+
+
+def shop(facts: dict) -> dict[str, dict]:
+    """The picture and price of every finished item, by name."""
+    drawn, prices = facts.get("pictures", {}), facts.get("prices", {})
+    return {
+        name: {"picture": address(drawn[name], facts["version"]), "gold": gold}
+        for name, gold in prices.items()
+        if name in drawn
+    }
+
+
+def trees(facts: dict) -> list[dict]:
+    """The rune trees as the game shows them: each row's choices with their pictures."""
+
+    def one(name: str) -> dict:
+        path = facts["pictures"].get(name)
+        return {"name": name, "picture": path and address(path, facts["version"])}
+
+    return [
+        {**one(t["name"]), "rows": [[one(r) for r in row] for row in t["rows"]]}
+        for t in facts.get("trees", [])
+    ]
 
 
 def shrink(champions: dict, items: dict, runes: list) -> dict:
@@ -122,6 +149,15 @@ def shrink(champions: dict, items: dict, runes: list) -> dict:
             for key, i in items["data"].items()
             if not i.get("into") and i["gold"]["total"] >= FINISHED and i["maps"].get("11")
         },
+        "prices": {
+            i["name"]: i["gold"]["total"]
+            for i in items["data"].values()
+            if not i.get("into") and i["gold"]["total"] >= FINISHED and i["maps"].get("11")
+        },
+        "trees": [
+            {"name": t["name"], "rows": [[r["name"] for r in slot["runes"]] for slot in t["slots"]]}
+            for t in runes
+        ],
         "runes": {
             str(r["id"]): r["name"]
             for tree in runes

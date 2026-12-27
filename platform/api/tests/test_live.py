@@ -118,6 +118,17 @@ def test_pictures_of_what_an_answer_names(site, db):
     assert facts.pictured("Ahri", {"version": "16.24.1"}) == {}  # kept before there were any
 
 
+def test_rune_trees_and_item_prices(site, db):
+    found = facts.current(db)
+    base = "https://ddragon.leagueoflegends.com/cdn"
+    assert facts.shop(found) == {
+        "Sword": {"picture": f"{base}/16.24.1/img/item/1.png", "gold": 3000}
+    }
+    rune = {"name": "R", "picture": f"{base}/img/perk-images/r.png"}
+    assert facts.trees(found) == [{"name": "Tree", "picture": None, "rows": [[rune]]}]
+    assert facts.trees({"version": "16.24.1"}) == [] == list(facts.shop({"version": "1"}))
+
+
 def test_the_check_works_right_after_an_update(site, db, monkeypatch):
     def older():
         row = db.get(GameFacts, 1)
