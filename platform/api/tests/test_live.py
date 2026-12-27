@@ -5,7 +5,7 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from synergy import assistant, facts
+from synergy import assistant, assistant_check, facts
 from synergy import riot as client_code
 from synergy.analysis.champions import builds
 from synergy.config import Settings
@@ -49,7 +49,18 @@ def site(monkeypatch, db):
             {
                 "id": 8,
                 "name": "Tree",
-                "slots": [{"runes": [{"id": 9, "name": "R", "shortDesc": "Hits <b>hard</b>."}]}],
+                "slots": [
+                    {
+                        "runes": [
+                            {
+                                "id": 9,
+                                "name": "R",
+                                "icon": "perk-images/r.png",
+                                "shortDesc": "Hits <b>hard</b>.",
+                            }
+                        ]
+                    }
+                ],
             }
         ],
     }
@@ -90,6 +101,33 @@ def test_facts_kept_by_an_older_version_are_read_again(site, db):
     facts.refresh()
     db.expire_all()
     assert facts.current(db)["about"]["R"] == "Hits hard ."
+
+
+def test_pictures_of_what_an_answer_names(site, db):
+    found = facts.current(db)
+    base = "https://ddragon.leagueoflegends.com/cdn"
+    assert facts.pictured("Ahri takes **R**, then a Sword.", found) == {
+        "Ahri": f"{base}/16.24.1/img/champion/Ahri.png",
+        "R": f"{base}/img/perk-images/r.png",
+        "Sword": f"{base}/16.24.1/img/item/1.png",
+    }
+    assert facts.pictured("Swordplay and Runes, in small letters: zed", found) == {}
+    assert facts.pictured("Ahri", {"version": "16.24.1"}) == {}  # kept before there were any
+
+
+def test_the_check_works_right_after_an_update(site, db, monkeypatch):
+    def older():
+        row = db.get(GameFacts, 1)
+        row.data = pack({"champions": {}, "items": {}, "runes": {}})
+        db.commit()
+
+    older()
+    assert "about" in assistant_check.newest_facts(db)
+    db.expire_all()
+    older()
+    monkeypatch.setattr(facts, "transport", httpx.MockTransport(lambda r: httpx.Response(500)))
+    with pytest.raises(SystemExit, match="few minutes"):
+        assistant_check.newest_facts(db)
 
 
 def test_builds_count_finished_items_once():
@@ -184,7 +222,7 @@ def chat(site, group, settings, monkeypatch):  # noqa: F811
 def test_the_chat_gets_champions_and_no_people(chat, db):
     state, ask = chat
     before = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
-    assert ask(before=before).json() == {"answer": "Dodge it.", "sources": []}
+    assert ask(before=before).json() == {"answer": "Dodge it.", "sources": [], "pictures": {}}
     sent = state["sent"][0]
     system = sent["messages"][0]["content"]
     assert "Zed" in system and "10/9/8" in system and "The player is on Ahri" in system

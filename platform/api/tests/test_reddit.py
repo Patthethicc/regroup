@@ -120,7 +120,11 @@ def test_the_chat_uses_posts_and_links_them(pretend, chat):  # noqa: F811
 
 def test_the_chat_goes_on_without_reddit(pretend, chat):  # noqa: F811
     pretend["status"] = 500
-    assert chat[1](question="How do I beat Zed?").json() == {"answer": "Dodge it.", "sources": []}
+    assert chat[1](question="How do I beat Zed?").json() == {
+        "answer": "Dodge it.",
+        "sources": [],
+        "pictures": {},
+    }
 
 
 def test_searches_only_with_our_own_words():

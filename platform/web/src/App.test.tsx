@@ -590,14 +590,16 @@ test('runes and items follow the enemies on the board', async () => {
 test('the draft has a chat that knows the board, and shows lists and bold words', async () => {
   answers['/api/groups/1/drafts'] = [200, { collected: 100, needed: 1000, tables: null, players: {}, drafts: [] }]
   answers['/api/groups/1/live'] = [200, LIVE]
-  answers['POST /api/groups/1/live/ask'] = [200, { answer: 'Take **Electrocute**.\n- Short trades\n- <b>No markup</b>', sources: [{ title: 'Mid tips', url: 'https://www.reddit.com/r/x/1' }] }]
+  answers['POST /api/groups/1/live/ask'] = [200, { answer: 'Take **Electrocute**.\n- Short trades\n- <b>No markup</b>', sources: [{ title: 'Mid tips', url: 'https://www.reddit.com/r/x/1' }], pictures: { Electrocute: 'https://ddragon.leagueoflegends.com/cdn/img/e.png' } }]
   HTMLDialogElement.prototype.show ??= function (this: HTMLDialogElement) { this.open = true }
   history.replaceState(null, '', '/#draft')
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: 'Ask Ripple' }))
   await userEvent.selectOptions(screen.getByLabelText('I play'), 'mid')
   await userEvent.click(screen.getByRole('button', { name: 'Who should we ban, and why?' }))
-  expect((await screen.findByText('Electrocute')).tagName).toBe('B')
+  const rune = await screen.findByText('Electrocute')
+  expect(rune.closest('b')).toBeTruthy()
+  expect(rune.querySelector('img')!.src).toBe('https://ddragon.leagueoflegends.com/cdn/img/e.png')
   expect(screen.getByText('<b>No markup</b>').tagName).toBe('LI')
   expect(screen.getByRole('link', { name: 'Mid tips' }).getAttribute('href')).toBe('https://www.reddit.com/r/x/1')
   const body = sent.at(-1)?.body as { draft: object; question: string }

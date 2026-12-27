@@ -328,6 +328,7 @@ class Source(BaseModel):
 class Answer(BaseModel):
     answer: str
     sources: list[Source] = []
+    pictures: dict[str, str] = {}  # of what the answer names
 
 
 def posts_for(db: Session, body: Asked) -> list[dict]:
@@ -356,6 +357,6 @@ def ask(body: Asked, member: Membership = Depends(player), db: Session = Depends
             found += f"\n{reddit.told(posts)}"
         talk = assistant.with_facts(talk, found)
         said = assistant.ask(db, member.user_id, sheet_for(db, body), talk)
-        return Answer(answer=said, sources=sources)
+        return Answer(answer=said, sources=sources, pictures=facts.pictured(said, known(db)))
     except assistant.Unavailable as error:
         raise HTTPException(503, str(error)) from error

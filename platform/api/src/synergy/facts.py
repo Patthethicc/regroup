@@ -17,7 +17,7 @@ from synergy.models import GameFacts, now
 log = logging.getLogger(__name__)
 SITE = "https://ddragon.leagueoflegends.com"
 FRESH = timedelta(hours=12)
-SHAPE = 2  # one more whenever shrink keeps something new, so the same patch is read again
+SHAPE = 3  # one more whenever shrink keeps something new, so the same patch is read again
 FINISHED = 2000  # gold. Cheaper items without an upgrade are starting items and such
 transport: httpx.BaseTransport | None = None  # tests put a pretend site here
 
@@ -52,10 +52,37 @@ def bought_for(items: dict) -> dict[str, list[str]]:
     }
 
 
+def pictures(champions: dict, items: dict, runes: list) -> dict[str, str]:
+    """Where Data Dragon keeps the picture of everything the chat can name, after its version."""
+    found = {}
+    for key, i in items["data"].items():  # some names come twice: the first is the one in the shop
+        if i["maps"].get("11") and i["gold"].get("purchasable", True):
+            found.setdefault(i["name"], f"img/item/{key}.png")
+    for tree in runes:
+        for r in [tree, *(r for slot in tree["slots"] for r in slot["runes"])]:
+            if r.get("icon"):
+                found[r["name"]] = f"img/{r['icon']}"
+    for c in champions["data"].values():
+        found[c["name"]] = f"img/champion/{c['id']}.png"
+    return found
+
+
+def pictured(text: str, facts: dict) -> dict[str, str]:
+    """The names in a text that have a picture, and its address."""
+    text, out = text.replace("’", "'"), {}
+    for name, path in facts.get("pictures", {}).items():
+        if name in text and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text):
+            # Rune pictures are the only ones that don't belong to a patch.
+            at = "" if path.startswith("img/perk-images") else f"{facts['version']}/"
+            out[name] = f"{SITE}/cdn/{at}{path}"
+    return out
+
+
 def shrink(champions: dict, items: dict, runes: list) -> dict:
     return {
         "shape": SHAPE,
         "kinds": bought_for(items),
+        "pictures": pictures(champions, items, runes),
         "about": {  # what items and runes do, in Riot's words
             **{
                 i["name"]: plain(i.get("description", ""))

@@ -71,6 +71,15 @@ def invented(said: str, given: str, names: list[str]) -> list[str]:
     return [n for n in names if len(n) > 4 and n in said and n.lower() not in given.lower()]
 
 
+def newest_facts(db: Session) -> dict:
+    """Right after an update the kept facts can be from the older version, so it looks first."""
+    facts.refresh()
+    found = facts.current(db)
+    if not found or found.get("shape") != facts.SHAPE:
+        raise SystemExit("Couldn't read Riot's champion facts. Try again in a few minutes.")
+    return found
+
+
 def main() -> None:
     settings = get_settings()
     if not assistant.ready():
@@ -79,9 +88,7 @@ def main() -> None:
             f"{settings.assistant_model or '(set ASSISTANT_MODEL)'}."
         )
     with Session(get_engine()) as db:
-        if not facts.current(db):
-            raise SystemExit("No champion facts yet. Start the worker first.")
-        found = facts.current(db)
+        found = newest_facts(db)
         names = [*found["about"], *found["runes"].values()]
         asked = []
         for expected, teams, question in QUESTIONS:

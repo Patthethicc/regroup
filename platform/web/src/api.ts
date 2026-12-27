@@ -133,7 +133,7 @@ export const api = {
   findGame: (group: string) => ask<LiveTeams>(`/groups/${id(group)}/live/find`, {}),
   sheet: (group: string, theirs: string[]) => ask<Sheet[]>(`/groups/${id(group)}/live/sheet`, { theirs }),
   readyLive: (group: string, teams: LiveTeams) => ask<void>(`/groups/${id(group)}/live/ready`, teams),
-  askLive: (group: string, teams: LiveTeams, question: string, before: Said[]) => ask<{ answer: string; sources?: Source[] }>(`/groups/${id(group)}/live/ask`, { ...teams, question, before }),
+  askLive: (group: string, teams: LiveTeams, question: string, before: Said[]) => ask<{ answer: string; sources?: Source[]; pictures?: Record<string, string> }>(`/groups/${id(group)}/live/ask`, { ...teams, question, before }),
   checkGames: (group: string) => ask<void>(`/groups/${id(group)}/games/check`, {}),
   accept: (token: string) => ask<Group>(`/invites/${id(token)}/accept`, {}),
 }
