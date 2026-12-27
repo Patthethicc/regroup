@@ -1,0 +1,11 @@
+# Lets Ollama use an NVIDIA graphics card. Needs NVIDIA's driver, and on Linux also the NVIDIA
+# Container Toolkit. Switched on by COMPOSE_FILE in .env, see .env.example.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

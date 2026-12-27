@@ -1,0 +1,27 @@
+{
+ "id": "ranked-flex",
+ "checked": "2026-12-23",
+ "source": "https://wiki.leagueoflegends.com/en-us/Team_drafting",
+ "declareSeconds": 15,
+ "bansPerPlayer": 1,
+ "banStyle": "simultaneous-hidden",
+ "duplicateBansAllowed": true,
+ "banSeconds": 30,
+ "revealSeconds": 5,
+ "pickOrder": [
+  "B1",
+  "R1",
+  "R2",
+  "B2",
+  "B3",
+  "R3",
+  "R4",
+  "B4",
+  "B5",
+  "R5"
+ ],
+ "pickSeconds": 30,
+ "finalSeconds": 30,
+ "pickOrderSwaps": true,
+ "enemyRolesShown": false
+}

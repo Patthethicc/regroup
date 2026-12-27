@@ -1,0 +1,719 @@
+{
+ "format": 1,
+ "what": "Every number the model uses that is not counted straight from the data. The formulas are in docs/MODEL.md.",
+ "how": {
+  "fitted": "worked out from games",
+  "tested": "chosen by trying values on games kept aside",
+  "chosen": "a judgment, not proven"
+ },
+ "seen": [
+  "challenger-26.24",
+  "grid-2026",
+  "kaggle-26.13-26.18",
+  "oracles-elixir-2026"
+ ],
+ "tested": {
+  "patch": "26.24",
+  "games": 9488,
+  "right": 57,
+  "side": 55,
+  "where": "Ranked Flex games from Gold to Diamond on SEA, our server",
+  "note": "What a side is worth comes from those same games, so expect a little less. In 22,566 games from Korea and Europe it was 55%, against 53%."
+ },
+ "values": {
+  "slope": {
+   "value": 0.86,
+   "error": 0.0304,
+   "unit": "share",
+   "how": "fitted",
+   "refit": "results",
+   "plain": "How much of the matchup and pair numbers to believe.",
+   "from": "75,855 ranked games (Kaggle, 26.13 to 26.18)"
+  },
+  "strength": {
+   "value": 1,
+   "unit": "share",
+   "how": "tested",
+   "plain": "How much of a champion's general win rate carries over, before `slope`.",
+   "from": "22,566 new Ranked Flex games, Gold to Diamond, Korea and Europe, together with highRank 0: percentages better by 0.0021 log loss (0.0013 to 0.0028). Was 0.75"
+  },
+  "highRank": {
+   "value": 0,
+   "unit": "share",
+   "how": "tested",
+   "plain": "How much of a champion's extra strength in high-rank games counts.",
+   "from": "Same 22,566 games: the extra credit made the percentages worse at this rank. Was 0.57, from Challenger games"
+  },
+  "proResults": {
+   "value": 0.27,
+   "error": 0.0729,
+   "unit": "share",
+   "how": "fitted",
+   "refit": "proResults",
+   "plain": "How much of what pro results say counts.",
+   "from": "68,680 ranked games"
+  },
+  "secondRole": {
+   "value": [
+    0,
+    0.045,
+    0.052,
+    0.038,
+    0.031
+   ],
+   "error": [
+    0.013,
+    0.018,
+    0.014,
+    0.013,
+    0.018
+   ],
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "results",
+   "plain": "What a champion loses in a role that is not its main one, by role.",
+   "from": "75,855 ranked games (Kaggle, 26.13 to 26.18)"
+  },
+  "secondShare": {
+   "value": 0.35,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Under this share of its own games, a role counts as a second role.",
+   "from": "Judgment"
+  },
+  "evenMagic": {
+   "value": 0.454,
+   "unit": "share",
+   "how": "fitted",
+   "plain": "The magic share of damage that wins most.",
+   "from": "68,680 ranked games"
+  },
+  "redSide": {
+   "value": 0.212,
+   "error": 0.0209,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "What playing on red is worth, whoever is picked. Blue loses the same.",
+   "from": "9,488 Ranked Flex games on SEA, our server, Gold to Diamond (5.3 points, give or take 1). Korea and Europe: 2.6, give or take 0.7"
+  },
+  "lopsided": {
+   "value": 2.24,
+   "error": 0.3343,
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "results",
+   "plain": "What a one-sided damage mix costs, per squared distance from `evenMagic`.",
+   "from": "68,680 ranked games"
+  },
+  "matchupSpread": {
+   "value": [
+    [
+     0.0895,
+     0.0428,
+     0.0365,
+     0.0369,
+     0.0376
+    ],
+    [
+     0.0428,
+     0.0588,
+     0.0511,
+     0.0466,
+     0.0513
+    ],
+    [
+     0.0365,
+     0.0511,
+     0.083,
+     0.0422,
+     0.0422
+    ],
+    [
+     0.0369,
+     0.0466,
+     0.0422,
+     0.0658,
+     0.0631
+    ],
+    [
+     0.0376,
+     0.0513,
+     0.0422,
+     0.0631,
+     0.0659
+    ]
+   ],
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "spread",
+   "plain": "How far real matchup edges spread, by our role and their role. Small spread: a record needs more games before it counts.",
+   "from": "DraftGap's 30-day records"
+  },
+  "pairSpread": {
+   "value": [
+    [
+     0,
+     0.0239,
+     0.0201,
+     0.0152,
+     0.0171
+    ],
+    [
+     0.0239,
+     0,
+     0.0322,
+     0.0284,
+     0.025
+    ],
+    [
+     0.0201,
+     0.0322,
+     0,
+     0.0251,
+     0.0227
+    ],
+    [
+     0.0152,
+     0.0284,
+     0.0251,
+     0,
+     0.0498
+    ],
+    [
+     0.0171,
+     0.025,
+     0.0227,
+     0.0498,
+     0
+    ]
+   ],
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "spread",
+   "plain": "The same for two champions on one team.",
+   "from": "DraftGap's 30-day records"
+  },
+  "strengthSpread": {
+   "value": 0.08,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How far champions' win rates really spread.",
+   "from": "DraftGap's 30-day records"
+  },
+  "drift": {
+   "value": 0.0135,
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "spread",
+   "plain": "How far a champion's strength moves from the last 30 days to the current patch.",
+   "from": "DraftGap's 30-day records"
+  },
+  "playerSpread": {
+   "value": 0.12,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How far a player's own strength on one champion really spreads.",
+   "from": "78,668 games by 1,129 players"
+  },
+  "playerLevel": {
+   "value": 0.2,
+   "unit": "log-odds",
+   "how": "chosen",
+   "plain": "How far players' overall strength spreads.",
+   "from": "Judgment"
+  },
+  "practice": {
+   "value": [
+    [
+     1,
+     -2.8
+    ],
+    [
+     2,
+     -1.5
+    ],
+    [
+     3,
+     -1.3
+    ],
+    [
+     5,
+     -0.3
+    ],
+    [
+     10,
+     0
+    ],
+    [
+     20,
+     0.9
+    ],
+    [
+     null,
+     1.5
+    ]
+   ],
+   "error": 0.49,
+   "unit": "points",
+   "how": "fitted",
+   "plain": "Points for games already played on a champion: under 1 game, under 2, and so on.",
+   "from": "78,668 games by 1,129 players"
+  },
+  "answers": {
+   "value": 5,
+   "unit": "champions",
+   "how": "chosen",
+   "plain": "The enemy laner answers with the best counter out of this many champions.",
+   "from": "Judgment, on the strict side. High-rank players had 3 to 5 champions with five or more games"
+  },
+  "lean": {
+   "value": 2,
+   "unit": "per log-odds",
+   "how": "fitted",
+   "plain": "How strongly the other enemies lean toward good matchups when they pick.",
+   "from": "86,155 pro picks"
+  },
+  "blindHabit": {
+   "value": 0.17,
+   "error": 0.0851,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "What a champion pros never show first loses against one they always do, when it is shown first.",
+   "from": "9,911 pro games"
+  },
+  "blindSteady": {
+   "value": 20,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Pro games added at one half before a champion's blind-pick share counts.",
+   "from": "Judgment"
+  },
+  "damageRange": {
+   "value": [
+    0.25,
+    0.65
+   ],
+   "unit": "share",
+   "how": "tested",
+   "plain": "Magic share of the damage that counts as a good mix.",
+   "from": "68,680 ranked games"
+  },
+  "noNumbers": {
+   "value": 3.8,
+   "unit": "points",
+   "how": "fitted",
+   "plain": "How far a champion with too little data may be from average.",
+   "from": "168 rarely played champion roles"
+  },
+  "drafts": {
+   "value": 400,
+   "unit": "drafts",
+   "how": "chosen",
+   "plain": "How many times the rest of the draft is played out.",
+   "from": "Judgment"
+  },
+  "likelyPicks": {
+   "value": 30,
+   "unit": "champions",
+   "how": "chosen",
+   "plain": "The enemy picks from this many champions in each role.",
+   "from": "Judgment"
+  },
+  "proficiency": {
+   "value": 0,
+   "unit": "0 or 1",
+   "how": "chosen",
+   "plain": "1 counts a player's own record and practice on a champion in every win chance, 0 leaves them out.",
+   "from": "Our team's choice, 25 December 2026"
+  },
+  "barely": {
+   "value": 3,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Under this many games the page says it is the figure for one of a player's first games.",
+   "from": "Judgment, from `practice`"
+  },
+  "enoughGames": {
+   "value": 25,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Fewer games than this say too little about what a player has practised.",
+   "from": "Judgment"
+  },
+  "minSeen": {
+   "value": 0.004,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Champions under this share of a role are left out of the list of all champions.",
+   "from": "Judgment"
+  },
+  "counterSeen": {
+   "value": 0.01,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Champions under this share of a role aren't named as a counter.",
+   "from": "Judgment"
+  },
+  "counterGap": {
+   "value": 0.5,
+   "unit": "points",
+   "how": "chosen",
+   "plain": "A matchup closer to even than this isn't named as a counter.",
+   "from": "Judgment"
+  },
+  "rarelyBlind": {
+   "value": 0.35,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Pros show it first in less than this share of its games: better kept for later.",
+   "from": "Judgment"
+  },
+  "otherQueues": {
+   "value": 0.5,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "What a solo or normal game counts for beside a Flex game when bans are weighed.",
+   "from": "Judgment"
+  },
+  "strongSay": {
+   "value": 0.01,
+   "unit": "points",
+   "how": "tested",
+   "plain": "The most that Challenger and pro bans can move a ban.",
+   "from": "77 of our Flex games: a bigger say made the list worse"
+  },
+  "bannedALot": {
+   "value": 0.3,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "The ban rate at which that say is full.",
+   "from": "Judgment"
+  },
+  "oftenBanned": {
+   "value": 0.1,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "The ban rate from which it is worth saying.",
+   "from": "Judgment"
+  },
+  "struggle": {
+   "value": 3,
+   "unit": "points",
+   "how": "chosen",
+   "plain": "How far a player's results against one champion may really differ.",
+   "from": "Judgment. 758 games of one team showed no carry-over"
+  },
+  "struggleLeast": {
+   "value": 4,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Games against a champion before that record counts.",
+   "from": "Judgment"
+  },
+  "stageBan": {
+   "value": 0.2,
+   "unit": "log-odds",
+   "how": "chosen",
+   "plain": "What a prepared pick is worth, for pro drafts only. Never used for Flex.",
+   "from": "Set on how pros ban"
+  },
+  "runeLift": {
+   "value": 0.038,
+   "error": 0.017,
+   "unit": "log-odds",
+   "how": "fitted",
+   "refit": "runes",
+   "plain": "What a rune page gains for each doubling of its use into a lane opponent.",
+   "from": "99,718 older player games and 7,453 Challenger games (26.24), put together with 53,776 Ranked Flex games, Gold to Diamond, where it came out at 0.023 (range -0.017 to 0.063). Was 0.075"
+  },
+  "bootsMr": {
+   "value": 3.12,
+   "error": 0.7,
+   "unit": "points",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "What one more enemy dealing only magic damage adds to magic resist boots.",
+   "from": "112,830 older player games and 7,453 Challenger games (26.24), with the study's method"
+  },
+  "bootsMrBuy": {
+   "value": 1.58,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How much more often people then buy magic resist boots.",
+   "from": "112,830 older player games"
+  },
+  "bootsArmor": {
+   "value": -2.71,
+   "error": 0.61,
+   "unit": "points",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "What one more enemy dealing only magic damage adds to armored boots.",
+   "from": "112,830 older player games and 7,453 Challenger games (26.24), with the study's method"
+  },
+  "bootsArmorBuy": {
+   "value": -1.55,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How much more often people then buy armored boots.",
+   "from": "112,830 older player games"
+  },
+  "itemMr": {
+   "value": 3.03,
+   "error": 0.71,
+   "unit": "points",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "What one more enemy dealing only magic damage adds to a magic resist item.",
+   "from": "112,830 older player games and 7,453 Challenger games (26.24), with the study's method"
+  },
+  "itemMrBuy": {
+   "value": 1.01,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How much more often people then buy a magic resist item.",
+   "from": "112,830 older player games"
+  },
+  "itemArmor": {
+   "value": -1.09,
+   "error": 0.35,
+   "unit": "points",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "What one more enemy dealing only magic damage adds to an armor item.",
+   "from": "112,830 older player games and 7,453 Challenger games (26.24), with the study's method"
+  },
+  "itemArmorBuy": {
+   "value": -0.48,
+   "unit": "log-odds",
+   "how": "fitted",
+   "plain": "How much more often people then buy an armor item.",
+   "from": "112,830 older player games"
+  },
+  "usualMagic": {
+   "value": 0.463,
+   "unit": "share",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "Magic share of an average enemy's damage.",
+   "from": "112,830 older player games"
+  },
+  "magicVar": {
+   "value": 0.133,
+   "unit": "share squared",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "How much that varies from enemy to enemy.",
+   "from": "112,830 older player games"
+  },
+  "mostMagic": {
+   "value": 0.6,
+   "unit": "enemies",
+   "how": "chosen",
+   "plain": "How far from average an enemy team can be and still be covered.",
+   "from": "Judgment: the 5% to 95% range of real teams"
+  },
+  "reachedBoots": {
+   "value": 0.84,
+   "unit": "share",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "Share of games that get as far as finished boots.",
+   "from": "112,830 older player games"
+  },
+  "reachedItem": {
+   "value": [
+    0.98,
+    0.84,
+    0.53
+   ],
+   "unit": "share",
+   "how": "fitted",
+   "refit": "items",
+   "plain": "Share of games that get as far as the first, second and third item.",
+   "from": "112,830 older player games"
+  },
+  "enoughEnemies": {
+   "value": 3,
+   "unit": "enemies",
+   "how": "chosen",
+   "plain": "Enemies known before damage moves an item.",
+   "from": "Judgment"
+  },
+  "leans": {
+   "value": 0.4,
+   "unit": "enemies",
+   "how": "chosen",
+   "plain": "How far the enemy damage must lean before it can overrule the pros.",
+   "from": "Judgment"
+  },
+  "popular": {
+   "value": 0.1,
+   "unit": "points",
+   "how": "chosen",
+   "plain": "Settles the order between buys that are level, per doubling of use.",
+   "from": "Judgment: popularity did not predict winning"
+  },
+  "few": {
+   "value": 30,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Under this many games in a role, runes and items come from another role.",
+   "from": "Judgment"
+  },
+  "recent": {
+   "value": 20,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "With fewer games on this patch, the page says the numbers are mostly older.",
+   "from": "Judgment"
+  },
+  "bothWays": {
+   "value": 0.3,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Boots first and item first are both shown when each is at least this common.",
+   "from": "Judgment"
+  },
+  "shown": {
+   "value": 0.04,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Buys under this share are not shown.",
+   "from": "Judgment"
+  },
+  "leads": {
+   "value": 0.12,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Buys under this share are shown but never first.",
+   "from": "Judgment"
+  },
+  "pathPrior": {
+   "value": 5,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Games of general use added when a buying path is thin.",
+   "from": "Judgment"
+  },
+  "proLeast": {
+   "value": 5,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Pro games needed before pros lead.",
+   "from": "Judgment: pros weigh most"
+  },
+  "proPrior": {
+   "value": 10,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Challenger use counts as this many games beside the pro games.",
+   "from": "Judgment: pros weigh most"
+  },
+  "proBuilt": {
+   "value": 0.1,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Share of pro builds an item needs to be called theirs.",
+   "from": "Judgment"
+  },
+  "rare": {
+   "value": 0.01,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Stands in for items Challenger players hardly build.",
+   "from": "Judgment"
+  },
+  "oldGames": {
+   "value": 25,
+   "unit": "games",
+   "how": "tested",
+   "plain": "The most that older games count for, for each choice of runes or items.",
+   "from": "Challenger games kept aside"
+  },
+  "orderPrior": {
+   "value": 25,
+   "unit": "games",
+   "how": "tested",
+   "plain": "The same for the buying order.",
+   "from": "61,100 unseen Challenger player games"
+  },
+  "opponentSteady": {
+   "value": 20,
+   "unit": "games",
+   "how": "tested",
+   "plain": "Games added before a lane opponent moves a choice.",
+   "from": "Challenger games kept aside"
+  },
+  "playerCap": {
+   "value": 10,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "One player counts for at most this many games on a champion.",
+   "from": "Judgment"
+  },
+  "edgeSpread": {
+   "value": 0.1,
+   "unit": "log-odds",
+   "how": "tested",
+   "plain": "How far champions' extra strength in high-rank games is taken to spread.",
+   "from": "0.05 and 0.1 tried on 6,973 Challenger games kept aside in eighths"
+  },
+  "oldEdge": {
+   "value": 0.25,
+   "unit": "games",
+   "how": "tested",
+   "plain": "How much a high-rank game of an older patch counts for a champion's strength, next to one of the newest patch.",
+   "from": "0, 0.1, 0.25, 0.5 and 1 tried on 6,973 Challenger games kept aside in eighths"
+  },
+  "firstLeast": {
+   "value": 20,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "Before anyone has picked, the list of all champions only holds those pros took as the very first pick this often this year, in that role.",
+   "from": "Judgment, by our team's wish. Covers 95% of 9,911 pro first picks"
+  },
+  "firstLeastHigh": {
+   "value": 50,
+   "unit": "games",
+   "how": "chosen",
+   "plain": "The same list also asks for this many Challenger games on this patch, in that role.",
+   "from": "Judgment, by our team's wish"
+  },
+  "proHalfLife": {
+   "value": 40,
+   "unit": "days",
+   "how": "tested",
+   "plain": "After this many days a pro result counts for half.",
+   "from": "9,122 pro games kept in order"
+  },
+  "proSteady": {
+   "value": 100,
+   "unit": "information",
+   "how": "tested",
+   "plain": "Weight added at zero before pro results move a champion.",
+   "from": "9,122 pro games kept in order"
+  },
+  "proPatchHalf": {
+   "value": 0.5,
+   "unit": "share",
+   "how": "tested",
+   "plain": "Each patch before the latest pro event counts for this share of the next.",
+   "from": "Pro games kept aside"
+  },
+  "koreaChina": {
+   "value": 2,
+   "unit": "times",
+   "how": "chosen",
+   "plain": "A Korean or Chinese team counts this many times another team in pro builds.",
+   "from": "Judgment. It predicted their later builds better"
+  },
+  "proSmall": {
+   "value": 0.02,
+   "unit": "share",
+   "how": "chosen",
+   "plain": "Items under this share in both lists are left out.",
+   "from": "Judgment"
+  }
+ }
+}

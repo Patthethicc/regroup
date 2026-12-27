@@ -1,0 +1,60 @@
+[project]
+name = "synergy"
+version = "0.1.0"
+description = "API and background worker for the League team analysis platform"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "alembic>=1.20",
+    "fastapi>=0.168",
+    "httpx>=0.29",
+    "itsdangerous>=2.2",
+    "numpy>=2.4",
+    "procrastinate>=3.12",
+    "psycopg[binary,pool]>=3.3",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
+    "uvicorn>=0.58",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2", "ruff>=0.17"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synergy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.format]
+exclude = [
+    "src/synergy/analysis/deaths.py",
+    "src/synergy/analysis/habits.py",
+    "src/synergy/analysis/measure.py",
+    "src/synergy/analysis/moments.py",
+    "src/synergy/analysis/patterns.py",
+    "src/synergy/analysis/players.py",
+    "src/synergy/analysis/practice.py",
+    "src/synergy/analysis/replay.py",
+    "src/synergy/analysis/team.py",
+    "src/synergy/analysis/throws.py",
+    "src/synergy/analysis/timeline.py",
+    "tests/test_analysis_*.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["B008"]  # FastAPI's Depends() in defaults
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+# From flex-review, kept close to the original so later changes there are easy to compare.
+"src/synergy/analysis/{deaths,habits,measure,moments,patterns,players,practice,replay,team,throws,timeline}.py" = ["E501", "B"]
+"tests/test_practice_notes.py" = ["S", "F811"]
+"tests/test_analysis_*.py" = ["S", "E501", "B"]

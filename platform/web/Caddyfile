@@ -1,0 +1,33 @@
+# Serves the page and passes /api on. Cloudflare handles HTTPS, so this speaks plain HTTP inside Docker.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Robots-Tag noindex
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://ddragon.leagueoflegends.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		root * /srv
+		@built path /assets/*
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,58 @@
+# Secrets. Only the example without values belongs in the repository.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+riot_key.txt
+secrets/
+
+# Data: games, people, backups and anything exported from the database.
+private/
+data-private/
+backups/
+dev-db/data/
+stack.json
+*.jsonl
+*.jsonl.gz
+*.json.gz
+*.csv
+*.dump
+*.sql.gz
+*.sqlite
+*.db
+platform/api/games.json
+
+# The two original projects have their own repositories.
+/flex-review/
+/pre-game-guide/
+
+# Working notes. They name the friends in the group.
+/task_plan.md
+/findings.md
+/progress.md
+/.planning/
+
+# Made by tools
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+*.orig
+*.tsbuildinfo
+*.log
+.pytest_cache/
+.ruff_cache/
+/.claude/
+skills-lock.json
+
+# System and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Pictures of the running app show real friends and their games.
+/docs/screenshots/
+/docs/design/app-*.png

@@ -1,0 +1,129 @@
+# The home server. Nothing is opened to the network: Cloudflare Tunnel connects outwards.
+name: regroup
+
+x-api: &api
+  build: ./api
+  env_file: .env
+  environment: &api-environment
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+psycopg://synergy:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/synergy
+    # Not needed by the API, so not handed to it.
+    TUNNEL_TOKEN: ""
+    POSTGRES_PASSWORD: ""
+    OLLAMA_URL: http://ollama:11434
+  restart: unless-stopped
+  networks: [inside, outside]
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: synergy
+      POSTGRES_DB: synergy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["database:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synergy -d synergy"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [inside]
+
+  # A copy of the database every day in ./backups. Files are named by the day of the month, so
+  # each one is replaced a month later. Keep some on another machine too.
+  backup:
+    image: postgres:18-alpine
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD}" }
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          if pg_dump -h db -U synergy -Fc -f /backups/unfinished synergy; then
+            mv /backups/unfinished /backups/day-$$(date +%d).dump
+            sleep 86400
+          else
+            echo "The backup failed. Trying again in ten minutes."
+            sleep 600
+          fi
+        done
+    volumes: ["./backups:/backups"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [inside]
+
+  migrate:
+    <<: *api
+    command: ["python", "-m", "synergy.migrate"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *api
+    networks: [inside, outside, models]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *api
+    command: ["python", "-m", "synergy.worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Answers the match assistant's chat. Model and memory: ASSISTANT_MODEL and ASSISTANT_RAM_GB.
+  ollama:
+    image: ollama/ollama:0.40.26
+    environment:
+      OLLAMA_NO_CLOUD: "1" # questions never leave this server
+      OLLAMA_NUM_PARALLEL: "1" # each one more needs its own memory
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MAX_QUEUE: "8"
+    # Both the same, so it can't spill over into swap. Ollama reads this limit and refuses a
+    # model that doesn't fit.
+    mem_limit: ${ASSISTANT_RAM_GB:-9}g
+    memswap_limit: ${ASSISTANT_RAM_GB:-9}g
+    volumes: ["models:/root/.ollama"]
+    restart: unless-stopped
+    networks: [models]
+
+  # Downloads the model once, then stops.
+  model:
+    image: ollama/ollama:0.40.26
+    entrypoint: ["sh", "-c", '[ -z "$$MODEL" ] || ollama pull "$$MODEL"']
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${ASSISTANT_MODEL:-}
+    depends_on: [ollama]
+    restart: on-failure
+    networks: [models]
+
+  web:
+    build: ./web
+    depends_on: [api]
+    restart: unless-stopped
+    networks: [outside]
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
+    depends_on: [web]
+    restart: unless-stopped
+    networks: [outside]
+
+networks:
+  inside: { internal: true } # the database can't reach the internet, and the tunnel can't reach it
+  outside: {}
+  models: {} # only the API reaches Ollama, which has no password. It downloads models itself.
+
+volumes:
+  database: {}
+  models: {}
